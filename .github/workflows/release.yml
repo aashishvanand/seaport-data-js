@@ -111,7 +111,8 @@ jobs:
           else
             NOTES_ARGS=(--generate-notes)
           fi
-          gh release create "v$VERSION" --title "Release v$VERSION" "${NOTES_ARGS[@]}"
+          # Tag the exact commit that was published, not the default branch head.
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Release v$VERSION" "${NOTES_ARGS[@]}"
 
       - name: Skip publish (version unchanged)
         if: steps.check-version.outputs.should-publish == 'false'

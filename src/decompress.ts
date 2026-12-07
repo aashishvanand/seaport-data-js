@@ -45,6 +45,8 @@ async function nativeGunzip(bytes: Uint8Array, Ctor: DecompressionStreamCtor, De
     const writer = stream.writable.getWriter();
     // Don't await the write: the readable side must be drained concurrently to avoid backpressure stalls.
     const written = writer.write(bytes).then(() => writer.close());
+    // If reading fails first (corrupt input), we never reach `await written`; keep its rejection handled.
+    written.catch(() => {});
 
     const reader = stream.readable.getReader();
     const decoder = new Decoder();

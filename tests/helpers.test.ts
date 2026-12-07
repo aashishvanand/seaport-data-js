@@ -44,6 +44,10 @@ describe('geo helpers', () => {
         expect(distanceToSegment({ lat: 0, lon: -3 }, a, b).distance).toBeCloseTo(haversineDistance(0, -3, 0, 0), 3);
         expect(distanceToSegment({ lat: 0, lon: 13 }, a, b).distance).toBeCloseTo(haversineDistance(0, 13, 0, 10), 3);
         expect(distanceToSegment({ lat: 1, lon: 1 }, a, a)).toEqual({ distance: haversineDistance(1, 1, 0, 0), along: 0 });
+        // Behind A by bearing but just past B across the antimeridian: nearest is B, not A.
+        const wrap = distanceToSegment({ lat: 0, lon: -179.9 }, { lat: 0, lon: 0 }, { lat: 0, lon: 179.9 });
+        expect(wrap.distance).toBeCloseTo(haversineDistance(0, -179.9, 0, 179.9), 3);
+        expect(wrap.distance).toBeLessThan(50);
     });
 
     test('inBoundingBox handles the antimeridian', () => {

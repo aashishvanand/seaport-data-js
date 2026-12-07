@@ -78,18 +78,25 @@ export function distanceToSegment(p: LatLon, a: LatLon, b: LatLon): { distance: 
     const θ13 = initialBearing(a.lat, a.lon, p.lat, p.lon);
     const Δθ = θ13 - θ12;
 
-    // Closest point is before A.
+    // The projection falls outside the segment: the nearest point is whichever endpoint is closer.
+    // (Checking only A is wrong when P is just past B "the other way round" the sphere.)
+    const nearestEndpoint = () => {
+        const d23 = angularDistance(b.lat, b.lon, p.lat, p.lon);
+        return d13 <= d23
+            ? { distance: d13 * EARTH_RADIUS_KM, along: 0 }
+            : { distance: d23 * EARTH_RADIUS_KM, along: d12 * EARTH_RADIUS_KM };
+    };
+
     if (Math.cos(Δθ) < 0) {
-        return { distance: d13 * EARTH_RADIUS_KM, along: 0 };
+        return nearestEndpoint();
     }
 
     const crossTrack = Math.asin(Math.max(-1, Math.min(1, Math.sin(d13) * Math.sin(Δθ))));
     const cosCross = Math.cos(crossTrack);
     const alongTrack = cosCross === 0 ? 0 : Math.acos(Math.max(-1, Math.min(1, Math.cos(d13) / cosCross)));
 
-    // Closest point is beyond B.
     if (alongTrack > d12) {
-        return { distance: angularDistance(b.lat, b.lon, p.lat, p.lon) * EARTH_RADIUS_KM, along: d12 * EARTH_RADIUS_KM };
+        return nearestEndpoint();
     }
     return { distance: Math.abs(crossTrack) * EARTH_RADIUS_KM, along: alongTrack * EARTH_RADIUS_KM };
 }
