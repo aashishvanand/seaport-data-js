@@ -32,14 +32,20 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
-      - name: Check for duplicate port keys
-        run: npm run check:duplicates
+      - name: Type check tests
+        run: npm run typecheck:test
+
+      - name: Validate data
+        run: npm run validate:data
 
       - name: Build package
         run: npm run build
 
       - name: Run tests
         run: npm test
+
+      - name: Package smoke test
+        run: npm run test:package
 
   publish:
     needs: test
@@ -62,8 +68,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Check for duplicate port keys
-        run: npm run check:duplicates
+      - name: Validate data
+        run: npm run validate:data
 
       - name: Build package
         run: npm run build
@@ -92,10 +98,20 @@ jobs:
         if: steps.check-version.outputs.should-publish == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.check-version.outputs.package-version }}
         run: |
-          gh release create "v${{ steps.check-version.outputs.package-version }}" \
-            --title "Release v${{ steps.check-version.outputs.package-version }}" \
-            --generate-notes
+          # Use this version's CHANGELOG section as the release notes; fall back to generated notes.
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ -s release-notes.md ]; then
+            NOTES_ARGS=(--notes-file release-notes.md)
+          else
+            NOTES_ARGS=(--generate-notes)
+          fi
+          gh release create "v$VERSION" --title "Release v$VERSION" "${NOTES_ARGS[@]}"
 
       - name: Skip publish (version unchanged)
         if: steps.check-version.outputs.should-publish == 'false'

@@ -31,11 +31,17 @@ jobs:
     - name: Type check
       run: npm run typecheck
 
-    - name: Check for duplicate port keys
-      run: npm run check:duplicates
+    - name: Type check tests
+      run: npm run typecheck:test
+
+    - name: Validate data
+      run: npm run validate:data
 
     - name: Build package
       run: npm run build
 
     - name: Run tests
       run: npm test
+
+    - name: Package smoke test
+      run: npm run test:package
