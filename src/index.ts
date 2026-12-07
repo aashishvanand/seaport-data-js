@@ -496,10 +496,12 @@ export async function calculateDistanceMatrix(
     }
 
     const ports = resolved.map(({ code, port }) => ({ locode: code, wpi_number: port.wpi_number, name: port.name }));
-    const distances: Record<string, Record<string, number>> = {};
+    // Null-prototype objects: keys are user-supplied codes, so avoid any
+    // chance of writing through to Object.prototype (e.g. "__proto__").
+    const distances: Record<string, Record<string, number>> = Object.create(null);
 
     for (const a of resolved) {
-        distances[a.code] = {};
+        distances[a.code] = Object.create(null);
     }
     for (let i = 0; i < resolved.length; i++) {
         const a = resolved[i];
