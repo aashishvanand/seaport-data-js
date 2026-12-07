@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  review_status: true
+  collapse_walkthrough: false
+  poem: false
+
+  auto_review:
+    enabled: true
+    drafts: false
+    # Review PRs targeting the release branch too (main is reviewed by default).
+    base_branches:
+      - main
+      - release
+
+  path_filters:
+    # Build output
+    - "!dist/**"
+    - "!lib/**"
+    - "!esm/**"
+    - "!browser/**"
+    - "!types/**"
+    # Generated / bulk data
+    - "!src/ports.data.ts"
+    - "!data/ports.json"
+    - "!package-lock.json"
+
+  path_instructions:
+    - path: "src/**/*.ts"
+      instructions: >-
+        Public library code published to npm (CJS, ESM, and browser builds).
+        Flag breaking changes to exported APIs and types, and anything that
+        would break in browser or ESM environments.
+    - path: "scripts/**"
+      instructions: >-
+        Build and data-pipeline scripts. Focus on correctness of data
+        transformation and validation.
+    - path: ".github/workflows/**"
+      instructions: >-
+        Check for security issues: unpinned third-party actions, overly broad
+        permissions, and unsafe use of untrusted input in run steps.
+
+chat:
+  auto_reply: true

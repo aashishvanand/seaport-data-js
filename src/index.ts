@@ -1,549 +1,80 @@
-import { ungzip } from 'pako';
-import portsPayload from './ports.data.json';
-
-// ============================================================================
-// Types & Interfaces
-// ============================================================================
-
 /**
- * Represents a single seaport record, sourced from the NGA World Port Index.
+ * seaport-data-js — seaport data from the NGA World Port Index.
  *
- * @example
- * ```typescript
- * const [port] = await getPortByLocode('SGKEP');
- * console.log(port.name); // "Keppel - (East Singapore)"
- * console.log(port.country_code); // "SG"
- * ```
+ * All functions are async: the dataset is decompressed lazily on the first call that needs it.
+ * @module
  */
-export interface Port {
-    /** NGA World Port Index number. Stable primary key for this dataset. */
-    wpi_number: number;
-    /** 5-character UN/LOCODE (2-letter country + 3-letter location), or null if never assigned */
-    locode: string | null;
-    /** Primary port name */
-    name: string | null;
-    /** Alternate/historical port name, if any */
-    alternate_name: string | null;
-    /** ISO 3166-1 alpha-2 country code */
-    country_code: string | null;
-    /** Full country name as published by NGA */
-    country_name: string | null;
-    /** NGA regional grouping (e.g. "India East Coast") */
-    region: string | null;
-    /** Body of water the port sits on */
-    water_body: string | null;
-    /** Latitude in decimal degrees */
-    latitude: number;
-    /** Longitude in decimal degrees */
-    longitude: number;
 
-    /** "Very Small" | "Small" | "Medium" | "Large" */
-    harbor_size: string | null;
-    /** e.g. "Coastal (Natural)", "River Natural", "Open Roadstead" */
-    harbor_type: string | null;
-    /** e.g. "Cargo", "Ferry", "Fishing", "Military" */
-    harbor_use: string | null;
-    /** "Poor" | "Fair" | "Good" | "Excellent" */
-    shelter_afforded: string | null;
+import { meta as portsMeta } from './ports.meta.js';
+import { VERSION } from './version.js';
+import { haversineDistance, toKm } from './geo.js';
+import type {
+    Port, PortWithDistance, PortFilters, DistanceMatrix, AmbiguousLocode, DistanceMatrixOptions,
+    LocodeLookupResult, DataInfo, ListOptions, DistanceUnit
+} from './types.js';
+import { DEFAULT_MATRIX_MAX_PORTS } from './types.js';
+import {
+    loadData, getData, getGeoData, getLocodeIndex, getWpiIndex, getCountryIndex, copyPort, copyPorts,
+    LOCODE_PATTERN, normalizeLocode, requireLocode, requireCountryCode, normalizeQuery, describeType,
+    requireNumberInRange, requireCoordinates, requireArray, resolveLocode, locodeCandidates,
+    isValidWpiNumber, normalizeFilters, applyFilters, filterPredicate, requireOptions, normalizePage,
+    paginate, sortPorts, requireUnit, roundDistance, getFoldedNames, resolveIdentifier
+} from './internal.js';
+import { matchRank } from './text.js';
 
-    tidal_range_m: number | null;
-    entrance_width_m: number | null;
-    channel_depth_m: number | null;
-    anchorage_depth_m: number | null;
-    cargo_pier_depth_m: number | null;
-    oil_terminal_depth_m: number | null;
-    lng_terminal_depth_m: number | null;
-    max_vessel_length_m: number | null;
-    max_vessel_beam_m: number | null;
-    max_vessel_draft_m: number | null;
-    offshore_max_vessel_length_m: number | null;
-    offshore_max_vessel_beam_m: number | null;
-    offshore_max_vessel_draft_m: number | null;
+export * from './types.js';
+export * from './features/discovery.js';
+export * from './features/stats.js';
+export * from './features/geo-search.js';
+export * from './features/vessel.js';
+export * from './features/compare.js';
 
-    entrance_restriction_tide: boolean | null;
-    entrance_restriction_heavy_swell: boolean | null;
-    entrance_restriction_ice: boolean | null;
-    entrance_restriction_other: boolean | null;
-    overhead_limits: boolean | null;
-    underkeel_clearance_mgmt: boolean | null;
-    good_holding_ground: boolean | null;
-    turning_area: boolean | null;
-    port_security: boolean | null;
-    eta_message_required: boolean | null;
-    quarantine_pratique: boolean | null;
-    quarantine_sanitation: boolean | null;
-    quarantine_other: boolean | null;
-    traffic_separation_scheme: boolean | null;
-    vessel_traffic_service: boolean | null;
-    first_port_of_entry: boolean | null;
-    us_representative: boolean | null;
-
-    pilotage_compulsory: boolean | null;
-    pilotage_available: boolean | null;
-    pilotage_local_assistance: boolean | null;
-    pilotage_advisable: boolean | null;
-    tugs_salvage: boolean | null;
-    tugs_assistance: boolean | null;
-
-    comm_telephone: boolean | null;
-    comm_telefax: boolean | null;
-    comm_radio: boolean | null;
-    comm_radiotelephone: boolean | null;
-    comm_airport: boolean | null;
-    comm_rail: boolean | null;
-    search_and_rescue: boolean | null;
-    /** NGA navigational area (Roman numeral, e.g. "XI") */
-    navarea: string | null;
-
-    facility_wharves: boolean | null;
-    facility_anchorage: boolean | null;
-    facility_dangerous_cargo_anchorage: boolean | null;
-    facility_med_mooring: boolean | null;
-    facility_beach_mooring: boolean | null;
-    facility_ice_mooring: boolean | null;
-    facility_ro_ro: boolean | null;
-    facility_solid_bulk: boolean | null;
-    facility_liquid_bulk: boolean | null;
-    facility_container: boolean | null;
-    facility_breakbulk: boolean | null;
-    facility_oil_terminal: boolean | null;
-    facility_lng_terminal: boolean | null;
-    facility_other: boolean | null;
-
-    medical_facilities: boolean | null;
-    garbage_disposal: boolean | null;
-    chemical_holding_tank_disposal: boolean | null;
-    degaussing: boolean | null;
-    dirty_ballast_disposal: boolean | null;
-
-    crane_fixed: boolean | null;
-    crane_mobile: boolean | null;
-    crane_floating: boolean | null;
-    crane_container: boolean | null;
-    lift_over_100_tons: boolean | null;
-    lift_50_100_tons: boolean | null;
-    lift_25_49_tons: boolean | null;
-    lift_0_24_tons: boolean | null;
-
-    service_longshoremen: boolean | null;
-    service_electricity: boolean | null;
-    service_steam: boolean | null;
-    service_navigation_equipment: boolean | null;
-    service_electrical_repair: boolean | null;
-    service_ice_breaking: boolean | null;
-    service_diving: boolean | null;
-
-    supply_provisions: boolean | null;
-    supply_potable_water: boolean | null;
-    supply_fuel_oil: boolean | null;
-    supply_diesel_oil: boolean | null;
-    supply_aviation_fuel: boolean | null;
-    supply_deck: boolean | null;
-    supply_engine: boolean | null;
-
-    /** "None" | "Limited" | "Moderate" | "Major" | "Unknown" */
-    repairs: string | null;
-    /** Drydock capacity, e.g. "Small" | "Medium" | "Large" | "None" */
-    dry_dock: string | null;
-    /** Railway capacity, e.g. "Small" | "Medium" | "Large" | "None" */
-    railway: string | null;
-
-    sailing_directions: string | null;
-    publication_link: string | null;
-    standard_nautical_chart: string | null;
-    digital_nautical_chart: string | null;
+/** Options for {@link searchByName}. */
+export interface SearchOptions {
+    /**
+     * Enable typo-tolerant matching (e.g. "roterdam" → Rotterdam). Results are then ranked by
+     * relevance: exact, prefix, word-prefix and substring matches first, then fuzzy matches by
+     * edit distance. Default `false` (substring matching in dataset order).
+     */
+    fuzzy?: boolean;
+    /** Maximum number of results (positive integer). Default: no limit. */
+    limit?: number;
+    /** Number of results to skip (integer >= 0). Default 0. */
+    offset?: number;
 }
 
-/**
- * A port record with distance from a reference point, returned by proximity search functions.
- *
- * @example
- * ```typescript
- * const nearest = await findNearestPort(1.35, 103.99);
- * console.log(nearest.distance); // 5.2 (km)
- * ```
- */
-export interface PortWithDistance extends Port {
-    /** Distance from the search point in kilometers */
-    distance: number;
+/** Options for {@link getAutocompleteSuggestions}. */
+export interface AutocompleteOptions {
+    /** Maximum number of suggestions, 1–100. Default 10. */
+    limit?: number;
+    /** Also match the start of `alternate_name`. Default `false`. */
+    includeAlternateNames?: boolean;
 }
 
-/**
- * Filter criteria for searching ports. All fields are optional and combined with AND logic.
- *
- * @example
- * ```typescript
- * // Find large, natural-harbor ports in Singapore with container facilities
- * const ports = await findPorts({
- *     country_code: 'SG',
- *     harbor_size: 'Large',
- *     has_container_facility: true
- * });
- * ```
- */
-export interface PortFilters {
-    locode?: string;
-    country_code?: string;
-    harbor_size?: string;
-    harbor_type?: string;
-    harbor_use?: string;
-    shelter_afforded?: string;
-    navarea?: string;
-    /** Minimum channel depth in meters */
-    min_channel_depth_m?: number;
-    /** Filter to ports with any pilotage available */
-    has_pilotage?: boolean;
-    /** Filter to ports with container handling facilities */
-    has_container_facility?: boolean;
-    /** Filter to ports with dry dock facilities ("Small"/"Medium"/"Large") */
-    has_dry_dock?: boolean;
+/** Options for {@link findNearbyPorts}. */
+export interface NearbyOptions {
+    /** Unit for the radius and returned distances. Default `km`. */
+    unit?: DistanceUnit;
+    /** Maximum number of results (nearest first; positive integer). Default: no limit. */
+    limit?: number;
+    /** Only include ports matching these filters. */
+    filters?: PortFilters;
 }
 
-/**
- * Aggregated statistics for ports in a country.
- *
- * @example
- * ```typescript
- * const stats = await getPortStatsByCountry('US');
- * console.log(stats.total);
- * console.log(stats.byHarborSize.Large);
- * ```
- */
-export interface PortCountryStats {
-    /** Total number of ports */
-    total: number;
-    /** Count of ports grouped by harbor size */
-    byHarborSize: Record<string, number>;
-    /** Count of ports grouped by harbor type */
-    byHarborType: Record<string, number>;
-    /** Number of ports with container handling facilities */
-    withContainerFacility: number;
+/** Options for {@link findNearestPort}. */
+export interface NearestOptions {
+    /** Ignore ports farther than this (in `unit`). Default: no limit. */
+    maxDistance?: number;
+    /** Alias of `maxDistance` in kilometres; ignored if `maxDistance` is given. */
+    maxDistanceKm?: number;
+    /** Unit for `maxDistance` and the returned distance. Default `km`. */
+    unit?: DistanceUnit;
 }
 
-/**
- * Result of a distance matrix calculation between multiple ports.
- *
- * @example
- * ```typescript
- * const matrix = await calculateDistanceMatrix(['SGKEP', 'NLRTM', 'USNYC']);
- * console.log(matrix.distances['SGKEP']['NLRTM']); // km
- * ```
- */
-export interface DistanceMatrix {
-    /** Summary info for each port in the matrix */
-    ports: Array<{
-        locode: string;
-        name: string | null;
-    }>;
-    /** Symmetric distance matrix: distances[locodeA][locodeB] = km (rounded) */
-    distances: Record<string, Record<string, number>>;
-}
-
-// ============================================================================
-// Internal State
-// ============================================================================
-
-let portsData: Port[] | null = null;
-let locodeIndex: Map<string, Port[]> | null = null;
-let countryIndex: Map<string, Port[]> | null = null;
-let harborSizeIndex: Map<string, Port[]> | null = null;
-let harborTypeIndex: Map<string, Port[]> | null = null;
-
-interface GeoEntry {
-    lat: number;
-    lon: number;
-    index: number;
-}
-
-let geoData: GeoEntry[] | null = null;
-
-const DEG_TO_RAD: number = Math.PI / 180;
-const EARTH_RADIUS_KM: number = 6371;
-
-// ============================================================================
-// Internal Helpers
-// ============================================================================
-
-/**
- * Converts degrees to radians.
- * @private
- */
-function toRad(deg: number): number {
-    return deg * DEG_TO_RAD;
-}
-
-/**
- * Computes the Haversine great-circle distance between two points.
- * @private
- */
-function haversineDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
-    const dLat = toRad(lat2 - lat1);
-    const dLon = toRad(lon2 - lon1);
-    const a =
-        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
-        Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return EARTH_RADIUS_KM * c;
-}
-
-/**
- * Decodes a base64 string into raw bytes.
- * Uses the `atob` global, available in both Node.js (16+) and browsers.
- * @private
- */
-function base64ToBytes(base64: string): Uint8Array {
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes;
-}
-
-/**
- * Decompresses the gzipped port data into a usable array.
- * Lazy loads the data on first access.
- * @private
- */
-function getData(): Port[] {
-    if (!portsData) {
-        const bytes = base64ToBytes(portsPayload.gzip);
-        const json = ungzip(bytes, { toText: true } as const);
-        portsData = JSON.parse(json) as Port[];
-    }
-    return portsData;
-}
-
-/**
- * Pre-computes geographic data (parsed lat/lon) for all ports.
- * @private
- */
-function getGeoData(): GeoEntry[] {
-    if (!geoData) {
-        const data = getData();
-        geoData = [];
-        for (let i = 0; i < data.length; i++) {
-            const port = data[i];
-            const { latitude: lat, longitude: lon } = port;
-            if (typeof lat === 'number' && typeof lon === 'number' && isFinite(lat) && isFinite(lon)) {
-                geoData.push({ lat, lon, index: i });
-            }
-        }
-    }
-    return geoData;
-}
-
-/**
- * Builds and returns an index of ports by UN/LOCODE.
- * @private
- */
-function getLocodeIndex(): Map<string, Port[]> {
-    if (!locodeIndex) {
-        const data = getData();
-        locodeIndex = new Map();
-        data.forEach(port => {
-            if (port.locode) {
-                if (!locodeIndex!.has(port.locode)) {
-                    locodeIndex!.set(port.locode, []);
-                }
-                locodeIndex!.get(port.locode)!.push(port);
-            }
-        });
-    }
-    return locodeIndex;
-}
-
-/**
- * Builds and returns an index of ports by country code.
- * @private
- */
-function getCountryIndex(): Map<string, Port[]> {
-    if (!countryIndex) {
-        const data = getData();
-        countryIndex = new Map();
-        data.forEach(port => {
-            if (port.country_code) {
-                if (!countryIndex!.has(port.country_code)) {
-                    countryIndex!.set(port.country_code, []);
-                }
-                countryIndex!.get(port.country_code)!.push(port);
-            }
-        });
-    }
-    return countryIndex;
-}
-
-/**
- * Builds and returns an index of ports by harbor size.
- * @private
- */
-function getHarborSizeIndex(): Map<string, Port[]> {
-    if (!harborSizeIndex) {
-        const data = getData();
-        harborSizeIndex = new Map();
-        data.forEach(port => {
-            if (port.harbor_size) {
-                if (!harborSizeIndex!.has(port.harbor_size)) {
-                    harborSizeIndex!.set(port.harbor_size, []);
-                }
-                harborSizeIndex!.get(port.harbor_size)!.push(port);
-            }
-        });
-    }
-    return harborSizeIndex;
-}
-
-/**
- * Builds and returns an index of ports by harbor type.
- * @private
- */
-function getHarborTypeIndex(): Map<string, Port[]> {
-    if (!harborTypeIndex) {
-        const data = getData();
-        harborTypeIndex = new Map();
-        data.forEach(port => {
-            if (port.harbor_type) {
-                if (!harborTypeIndex!.has(port.harbor_type)) {
-                    harborTypeIndex!.set(port.harbor_type, []);
-                }
-                harborTypeIndex!.get(port.harbor_type)!.push(port);
-            }
-        });
-    }
-    return harborTypeIndex;
-}
-
-/**
- * Returns a shallow copy of a port object to prevent mutation of cached data.
- * @private
- */
-function copyPort(port: Port): Port {
-    return { ...port };
-}
-
-/**
- * Returns shallow copies of an array of port objects.
- * @private
- */
-function copyPorts(ports: Port[]): Port[] {
-    return ports.map(p => ({ ...p }));
-}
-
-/**
- * Validates a string against a regular expression and throws an error if it doesn't match.
- * @private
- */
-function validateRegex(data: string, regex: RegExp, errorMessage: string): void {
-    if (!regex.test(data)) {
-        throw new Error(errorMessage);
-    }
-}
-
-/**
- * Normalizes a UN/LOCODE for lookup: uppercase, strip whitespace.
- * @private
- */
-function normalizeLocode(locode: string): string {
-    return locode.toUpperCase().replace(/\s+/g, '');
-}
-
-/**
- * Set of allowed filter keys to prevent prototype pollution.
- * @private
- */
-const ALLOWED_FILTER_KEYS = new Set<string>([
-    'locode', 'country_code', 'harbor_size', 'harbor_type', 'harbor_use',
-    'shelter_afforded', 'navarea', 'min_channel_depth_m', 'has_pilotage',
-    'has_container_facility', 'has_dry_dock'
-]);
-
-/**
- * Internal implementation of findPorts that returns references (no copies).
- * @private
- */
-function _findPortsInternal(filters: PortFilters = {}): Port[] {
-    const filterKeys = Object.keys(filters);
-    for (const key of filterKeys) {
-        if (!ALLOWED_FILTER_KEYS.has(key)) {
-            throw new Error(`Unrecognized filter key: '${key}'. Allowed keys: ${[...ALLOWED_FILTER_KEYS].join(', ')}`);
-        }
-    }
-
-    let candidateSet: Port[] | null = null;
-
-    for (const key of filterKeys) {
-        const filterValue = (filters as Record<string, unknown>)[key];
-        let indexed: Port[] | null = null;
-
-        switch (key) {
-            case 'locode':
-                indexed = getLocodeIndex().get(normalizeLocode(filterValue as string)) || [];
-                break;
-            case 'country_code':
-                indexed = getCountryIndex().get(filterValue as string) || [];
-                break;
-            case 'harbor_size':
-                indexed = getHarborSizeIndex().get(filterValue as string) || [];
-                break;
-            case 'harbor_type':
-                indexed = getHarborTypeIndex().get(filterValue as string) || [];
-                break;
-        }
-
-        if (indexed !== null) {
-            if (candidateSet === null) {
-                candidateSet = indexed;
-            } else {
-                const refSet = new Set(indexed);
-                candidateSet = candidateSet.filter(p => refSet.has(p));
-            }
-        }
-    }
-
-    const ports = candidateSet !== null ? candidateSet : getData();
-    const indexedKeys = new Set(['locode', 'country_code', 'harbor_size', 'harbor_type']);
-
-    const results = ports.filter(port => {
-        for (const key of filterKeys) {
-            const filterValue = (filters as Record<string, unknown>)[key];
-
-            if (indexedKeys.has(key)) {
-                if (candidateSet !== null) continue;
-                if ((port as unknown as Record<string, unknown>)[key] !== filterValue) return false;
-                continue;
-            }
-
-            switch (key) {
-                case 'harbor_use':
-                case 'shelter_afforded':
-                case 'navarea':
-                    if ((port as unknown as Record<string, unknown>)[key] !== filterValue) return false;
-                    break;
-
-                case 'min_channel_depth_m':
-                    if ((port.channel_depth_m ?? 0) < (filterValue as number)) return false;
-                    break;
-
-                case 'has_pilotage':
-                    if (Boolean(port.pilotage_available) !== (filterValue as boolean)) return false;
-                    break;
-
-                case 'has_container_facility':
-                    if (Boolean(port.facility_container) !== (filterValue as boolean)) return false;
-                    break;
-
-                case 'has_dry_dock': {
-                    const hasDryDock = Boolean(port.dry_dock && port.dry_dock !== 'None' && port.dry_dock !== 'Unknown');
-                    if (hasDryDock !== (filterValue as boolean)) return false;
-                    break;
-                }
-            }
-        }
-        return true;
-    });
-
-    return results;
+/** Options for {@link calculateDistance}. */
+export interface DistanceOptions {
+    /** Unit for the returned distance. Default `km`. */
+    unit?: DistanceUnit;
 }
 
 // ============================================================================
@@ -564,8 +95,8 @@ function _findPortsInternal(filters: PortFilters = {}): Port[] {
  * ```
  */
 export async function getPortByLocode(locode: string = ''): Promise<Port[]> {
-    const normalized = normalizeLocode(locode);
-    validateRegex(normalized, /^[A-Z]{2}[A-Z0-9]{3}$/, "Invalid UN/LOCODE format. Please provide a 5-character code, e.g., 'SGKEP'.");
+    await loadData();
+    const normalized = requireLocode(locode);
     const results = getLocodeIndex().get(normalized) || [];
     return copyPorts(results);
 }
@@ -573,8 +104,9 @@ export async function getPortByLocode(locode: string = ''): Promise<Port[]> {
 /**
  * Finds all ports in a given country.
  *
- * @param countryCode - ISO 3166-1 alpha-2 country code (e.g., 'SG').
+ * @param countryCode - ISO 3166-1 alpha-2 country code (e.g., 'SG'). Case-insensitive; surrounding whitespace is ignored.
  * @returns Array of matching port objects.
+ * @throws If the country code is not a 2-letter string.
  *
  * @example
  * ```typescript
@@ -582,120 +114,203 @@ export async function getPortByLocode(locode: string = ''): Promise<Port[]> {
  * ```
  */
 export async function getPortsByCountryCode(countryCode: string = ''): Promise<Port[]> {
-    validateRegex(countryCode, /^[A-Z]{2}$/, "Invalid country code format. Please provide a 2-letter uppercase ISO code, e.g., 'SG'.");
-    const results = getCountryIndex().get(countryCode) || [];
+    await loadData();
+    const results = getCountryIndex().get(requireCountryCode(countryCode)) || [];
     return copyPorts(results);
 }
 
 /**
- * Searches for ports by name (case-insensitive substring match against name and alternate_name).
+ * Searches for ports by name: case-, whitespace- and diacritic-insensitive substring match
+ * against `name` and `alternate_name` (e.g. "são" matches "Sao ...").
  *
- * @param query - Search string.
- * @returns Array of matching port objects.
+ * @param query - Search string. Surrounding whitespace is ignored.
+ * @param options - See {@link SearchOptions}; set `fuzzy: true` for typo tolerance.
+ * @returns Matching ports; empty for a blank or non-string query.
  *
  * @example
  * ```typescript
  * const results = await searchByName('rotterdam');
+ * const typoTolerant = await searchByName('roterdam', { fuzzy: true, limit: 5 });
  * ```
  */
-export async function searchByName(query: string = ''): Promise<Port[]> {
-    if (!query || query.trim().length === 0) return [];
-    const lowerQuery = query.toLowerCase();
+export async function searchByName(query: string = '', options: SearchOptions = {}): Promise<Port[]> {
+    await loadData();
+    const opts = requireOptions<SearchOptions>(options, 'search options', ['fuzzy', 'limit', 'offset']);
+    if (opts.fuzzy !== undefined && typeof opts.fuzzy !== 'boolean') {
+        throw new TypeError(`fuzzy must be a boolean. Received ${describeType(opts.fuzzy)}.`);
+    }
+    const page = normalizePage(opts);
+    const folded = normalizeQuery(query);
+    if (folded === null) return [];
+
     const data = getData();
-    const results = data.filter(port =>
-        (port.name && port.name.toLowerCase().includes(lowerQuery)) ||
-        (port.alternate_name && port.alternate_name.toLowerCase().includes(lowerQuery))
-    );
-    return copyPorts(results);
+    const names = getFoldedNames();
+
+    if (!opts.fuzzy) {
+        const results: Port[] = [];
+        for (let i = 0; i < data.length; i++) {
+            const { name, alternate } = names[i];
+            if ((name !== null && name.includes(folded)) || (alternate !== null && alternate.includes(folded))) {
+                results.push(data[i]);
+            }
+        }
+        return copyPorts(paginate(results, page));
+    }
+
+    const ranked: Array<{ port: Port; rank: number }> = [];
+    for (let i = 0; i < data.length; i++) {
+        const { name, alternate } = names[i];
+        const nameRank = name === null ? null : matchRank(folded, name, true);
+        const altRank = alternate === null ? null : matchRank(folded, alternate, true);
+        // Alternate-name matches rank just behind primary-name matches of the same kind.
+        const rank = Math.min(nameRank ?? Infinity, altRank === null ? Infinity : altRank + 0.5);
+        if (rank !== Infinity) ranked.push({ port: data[i], rank });
+    }
+    ranked.sort((a, b) => a.rank - b.rank || a.port.wpi_number - b.port.wpi_number);
+    return copyPorts(paginate(ranked.map(r => r.port), page));
 }
 
 /**
- * Returns up to 10 ports whose name starts with the given query, for autocomplete UIs.
+ * Returns ports whose name starts with the given query, for autocomplete UIs.
+ * Matching is case-, whitespace- and diacritic-insensitive.
  *
- * @param query - Partial search string.
- * @returns Array of up to 10 matching port objects.
+ * @param query - Partial search string. Surrounding whitespace is ignored.
+ * @param options - See {@link AutocompleteOptions}.
+ * @returns Up to `limit` (default 10) matching ports; empty for a blank or non-string query.
  */
-export async function getAutocompleteSuggestions(query: string = ''): Promise<Port[]> {
-    if (!query || query.trim().length === 0) return [];
-    const lowerQuery = query.toLowerCase();
+export async function getAutocompleteSuggestions(query: string = '', options: AutocompleteOptions = {}): Promise<Port[]> {
+    await loadData();
+    const opts = requireOptions<AutocompleteOptions>(options, 'autocomplete options', ['limit', 'includeAlternateNames']);
+    const { limit } = normalizePage({ limit: opts.limit }, 10, 100);
+    if (opts.includeAlternateNames !== undefined && typeof opts.includeAlternateNames !== 'boolean') {
+        throw new TypeError(`includeAlternateNames must be a boolean. Received ${describeType(opts.includeAlternateNames)}.`);
+    }
+    const folded = normalizeQuery(query);
+    if (folded === null) return [];
+
     const data = getData();
-    const results = data.filter(port => port.name && port.name.toLowerCase().startsWith(lowerQuery)).slice(0, 10);
-    return copyPorts(results);
+    const names = getFoldedNames();
+    const primary: Port[] = [];
+    const alternate: Port[] = [];
+    for (let i = 0; i < data.length && primary.length < limit; i++) {
+        if (names[i].name?.startsWith(folded)) {
+            primary.push(data[i]);
+        } else if (opts.includeAlternateNames && alternate.length < limit && names[i].alternate?.startsWith(folded)) {
+            alternate.push(data[i]);
+        }
+    }
+    return copyPorts(primary.concat(alternate).slice(0, limit));
 }
 
 /**
  * Finds ports within a given radius of a geographic point.
  *
- * @param lat - Latitude in decimal degrees.
- * @param lon - Longitude in decimal degrees.
- * @param radiusKm - Search radius in kilometers (default 100).
- * @returns Array of matching ports, each annotated with a `distance` field, sorted nearest-first.
+ * @param lat - Latitude in decimal degrees, in [-90, 90].
+ * @param lon - Longitude in decimal degrees, in [-180, 180].
+ * @param radius - Search radius (default 100), in `options.unit` (default km). Finite, >= 0.
+ * @param options - See {@link NearbyOptions}.
+ * @returns Matching ports annotated with `distance` (in `options.unit`), nearest first.
+ * @throws If the coordinates, radius, or options are invalid.
  *
  * @example
  * ```typescript
  * const nearby = await findNearbyPorts(1.29, 103.85, 50);
+ * const nearestFive = await findNearbyPorts(51.9, 4.1, 30, { unit: 'nm', limit: 5 });
  * ```
  */
-export async function findNearbyPorts(lat: number, lon: number, radiusKm: number = 100): Promise<PortWithDistance[]> {
-    const data = getData();
-    const geo = getGeoData();
-    const results: PortWithDistance[] = [];
+export async function findNearbyPorts(lat: number, lon: number, radius: number = 100, options: NearbyOptions = {}): Promise<PortWithDistance[]> {
+    await loadData();
+    const point = requireCoordinates(lat, lon);
+    const opts = requireOptions<NearbyOptions>(options, 'nearby options', ['unit', 'limit', 'filters']);
+    const unit = requireUnit(opts.unit);
+    const radiusKm = toKm(requireNumberInRange(radius, 'Radius', 0, Number.MAX_VALUE), unit);
+    const { limit } = normalizePage({ limit: opts.limit });
+    const matches = filterPredicate(normalizeFilters(opts.filters));
 
-    for (const entry of geo) {
-        const distance = haversineDistance(lat, lon, entry.lat, entry.lon);
-        if (distance <= radiusKm) {
-            results.push({ ...copyPort(data[entry.index]), distance: Math.round(distance * 100) / 100 });
+    const data = getData();
+    const hits: Array<{ port: Port; km: number }> = [];
+    for (const entry of getGeoData()) {
+        const km = haversineDistance(point.lat, point.lon, entry.lat, entry.lon);
+        if (km <= radiusKm && matches(data[entry.index])) {
+            hits.push({ port: data[entry.index], km });
         }
     }
 
-    results.sort((a, b) => a.distance - b.distance);
-    return results;
+    hits.sort((a, b) => a.km - b.km || a.port.wpi_number - b.port.wpi_number);
+    return hits.slice(0, limit === Infinity ? undefined : limit)
+        .map(({ port, km }) => ({ ...copyPort(port), distance: roundDistance(km, unit) }));
 }
 
 /**
  * Finds the single nearest port to a geographic point, optionally constrained by filters.
  *
- * @param lat - Latitude in decimal degrees.
- * @param lon - Longitude in decimal degrees.
- * @param filters - Optional filters to constrain the search (e.g. minimum channel depth).
- * @returns The nearest matching port with a `distance` field, or null if none found.
+ * @param lat - Latitude in decimal degrees, in [-90, 90].
+ * @param lon - Longitude in decimal degrees, in [-180, 180].
+ * @param filters - Optional filters (e.g. minimum channel depth). See {@link PortFilters}.
+ * @param options - See {@link NearestOptions} (maximum distance, unit).
+ * @returns The nearest matching port with `distance` (in `options.unit`), or null if none
+ *          matches (or none lies within the maximum distance).
+ * @throws If the coordinates, filters, or options are invalid.
  *
  * @example
  * ```typescript
  * const nearest = await findNearestPort(1.35, 103.99);
+ * const deepWithin200 = await findNearestPort(1.35, 103.99, { min_channel_depth_m: 15 }, { maxDistanceKm: 200 });
  * ```
  */
-export async function findNearestPort(lat: number, lon: number, filters: PortFilters = {}): Promise<PortWithDistance | null> {
-    const candidates = Object.keys(filters).length > 0 ? _findPortsInternal(filters) : getData();
-    let nearest: Port | null = null;
-    let nearestDistance = Infinity;
+export async function findNearestPort(
+    lat: number,
+    lon: number,
+    filters: PortFilters = {},
+    options: NearestOptions = {}
+): Promise<PortWithDistance | null> {
+    await loadData();
+    const point = requireCoordinates(lat, lon);
+    const opts = requireOptions<NearestOptions>(options, 'nearest options', ['maxDistance', 'maxDistanceKm', 'unit']);
+    const unit = requireUnit(opts.unit);
+    const maxKm = opts.maxDistance !== undefined
+        ? toKm(requireNumberInRange(opts.maxDistance, 'maxDistance', 0, Number.MAX_VALUE), unit)
+        : opts.maxDistanceKm !== undefined
+            ? requireNumberInRange(opts.maxDistanceKm, 'maxDistanceKm', 0, Number.MAX_VALUE)
+            : Infinity;
 
-    for (const port of candidates) {
-        if (typeof port.latitude !== 'number' || typeof port.longitude !== 'number') continue;
-        const distance = haversineDistance(lat, lon, port.latitude, port.longitude);
-        if (distance < nearestDistance) {
-            nearestDistance = distance;
+    let nearest: Port | null = null;
+    let nearestKm = Infinity;
+    for (const port of applyFilters(normalizeFilters(filters))) {
+        const km = haversineDistance(point.lat, point.lon, port.latitude, port.longitude);
+        if (km < nearestKm) {
+            nearestKm = km;
             nearest = port;
         }
     }
 
-    if (!nearest) return null;
-    return { ...copyPort(nearest), distance: Math.round(nearestDistance * 100) / 100 };
+    if (!nearest || nearestKm > maxKm) return null;
+    return { ...copyPort(nearest), distance: roundDistance(nearestKm, unit) };
 }
 
 /**
  * Finds ports matching a combination of filters (AND logic).
  *
  * @param filters - Filter criteria. See {@link PortFilters}.
- * @returns Array of matching port objects.
+ * @param options - Pagination and sorting. See {@link ListOptions}.
+ * @returns Matching ports.
+ * @throws If a filter or option is unrecognized or has the wrong type or range.
  *
  * @example
  * ```typescript
  * const ports = await findPorts({ country_code: 'NL', harbor_size: 'Large' });
+ * const deepest = await findPorts({ region: 'Netherlands' }, { sortBy: 'channel_depth_m', order: 'desc', limit: 5 });
+ * const withCranes = await findPorts({ flags: { crane_container: true }, ranges: { max_vessel_length_m: { min: 300 } } });
  * ```
  */
-export async function findPorts(filters: PortFilters = {}): Promise<Port[]> {
-    return copyPorts(_findPortsInternal(filters));
+export async function findPorts(filters: PortFilters = {}, options: ListOptions = {}): Promise<Port[]> {
+    await loadData();
+    const normalized = normalizeFilters(filters);
+    const opts = requireOptions<ListOptions>(options, 'list options', ['limit', 'offset', 'sortBy', 'order']);
+    const page = normalizePage(opts);
+    const matches = applyFilters(normalized);
+    const sorted = opts.sortBy === undefined && opts.order === undefined ? matches : sortPorts(matches, opts);
+    return copyPorts(paginate(sorted, page));
 }
 
 /**
@@ -703,23 +318,94 @@ export async function findPorts(filters: PortFilters = {}): Promise<Port[]> {
  *
  * @param filters - Filter criteria. See {@link PortFilters}.
  * @returns Number of matching ports.
+ * @throws If a filter key is unrecognized or a filter value has the wrong type or range.
  */
 export async function getPortCount(filters: PortFilters = {}): Promise<number> {
-    return _findPortsInternal(filters).length;
+    await loadData();
+    return applyFilters(normalizeFilters(filters)).length;
 }
 
 /**
  * Looks up multiple ports by their UN/LOCODEs in a single call.
  *
- * @param locodes - Array of UN/LOCODEs.
- * @returns Array of port objects (or null for codes with no match), same order and length as input.
+ * Some LOCODEs are shared by several ports; for those, the port with the lowest
+ * WPI number is returned. Use {@link lookupPorts} to see which inputs were ambiguous
+ * or unresolved, and {@link getPortsByWpiNumbers} to select a specific port.
+ *
+ * @param locodes - Array of UN/LOCODEs. Case-insensitive; whitespace is ignored.
+ * @returns Array of port objects (or null for codes with no match, including non-string entries),
+ *          same order and length as input.
+ * @throws If `locodes` is not an array.
  */
 export async function getMultiplePorts(locodes: string[] = []): Promise<(Port | null)[]> {
-    const index = getLocodeIndex();
+    await loadData();
+    requireArray(locodes, 'locodes');
     return locodes.map(code => {
-        const normalized = normalizeLocode(code);
-        const results = index.get(normalized);
-        return results && results.length > 0 ? copyPort(results[0]) : null;
+        const port = resolveLocode(code);
+        return port ? copyPort(port) : null;
+    });
+}
+
+/**
+ * Looks up multiple ports and reports, for each input, whether it resolved to exactly one
+ * port, to several ports (an ambiguous LOCODE), or to none.
+ *
+ * @param identifiers - UN/LOCODE strings (case-insensitive; whitespace ignored) and/or WPI numbers.
+ * @returns One {@link LocodeLookupResult} per input, same order and length as input.
+ * @throws If `identifiers` is not an array.
+ *
+ * @example
+ * ```typescript
+ * const [result] = await lookupPorts(['ISFAS']);
+ * result.status;     // 'ambiguous'
+ * result.candidates; // [450, 453]
+ * ```
+ */
+export async function lookupPorts(identifiers: Array<string | number> = []): Promise<LocodeLookupResult[]> {
+    await loadData();
+    requireArray(identifiers, 'identifiers');
+    return identifiers.map(input => {
+        const resolution = resolveIdentifier(input);
+        return { ...resolution, port: resolution.port ? copyPort(resolution.port) : null };
+    });
+}
+
+/**
+ * Looks up a port by its NGA World Port Index number, the dataset's stable unique key.
+ * Use this to select a specific port when a LOCODE is shared by several ports.
+ *
+ * @param wpiNumber - WPI number (e.g. 450). Not always an integer (e.g. 9510.1).
+ * @returns The port, or null if no port has this WPI number.
+ * @throws If `wpiNumber` is not a positive finite number.
+ *
+ * @example
+ * ```typescript
+ * const port = await getPortByWpiNumber(450);
+ * ```
+ */
+export async function getPortByWpiNumber(wpiNumber: number): Promise<Port | null> {
+    await loadData();
+    if (!isValidWpiNumber(wpiNumber)) {
+        throw new TypeError(`WPI number must be a positive finite number. Received ${describeType(wpiNumber)}${typeof wpiNumber === 'number' ? ` (${wpiNumber})` : ''}.`);
+    }
+    const port = getWpiIndex().get(wpiNumber);
+    return port ? copyPort(port) : null;
+}
+
+/**
+ * Looks up multiple ports by WPI number in a single call.
+ *
+ * @param wpiNumbers - Array of WPI numbers.
+ * @returns Array of ports (or null for unknown or invalid entries), same order and length as input.
+ * @throws If `wpiNumbers` is not an array.
+ */
+export async function getPortsByWpiNumbers(wpiNumbers: number[] = []): Promise<(Port | null)[]> {
+    await loadData();
+    requireArray(wpiNumbers, 'wpiNumbers');
+    const index = getWpiIndex();
+    return wpiNumbers.map(n => {
+        const port = isValidWpiNumber(n) ? index.get(n) : undefined;
+        return port ? copyPort(port) : null;
     });
 }
 
@@ -728,64 +414,107 @@ export async function getMultiplePorts(locodes: string[] = []): Promise<(Port | 
  *
  * @param locode1 - UN/LOCODE of the first port.
  * @param locode2 - UN/LOCODE of the second port.
- * @returns Distance in kilometers, or null if either port isn't found.
+ *
+ * If a LOCODE is shared by several ports, the port with the lowest WPI number is used
+ * (see {@link lookupPorts}).
+ *
+ * @param options - `unit`: 'km' (default), 'nm' or 'mi'.
+ * @returns Distance (2 decimal places), or null if either port isn't found (including non-string input).
  */
-export async function calculateDistance(locode1: string, locode2: string): Promise<number | null> {
-    const index = getLocodeIndex();
-    const a = index.get(normalizeLocode(locode1))?.[0];
-    const b = index.get(normalizeLocode(locode2))?.[0];
+export async function calculateDistance(locode1: string, locode2: string, options: DistanceOptions = {}): Promise<number | null> {
+    await loadData();
+    const { unit } = requireOptions<DistanceOptions>(options, 'distance options', ['unit']);
+    const resolvedUnit = requireUnit(unit);
+    const a = resolveLocode(locode1);
+    const b = resolveLocode(locode2);
     if (!a || !b) return null;
-    return Math.round(haversineDistance(a.latitude, a.longitude, b.latitude, b.longitude) * 100) / 100;
+    return roundDistance(haversineDistance(a.latitude, a.longitude, b.latitude, b.longitude), resolvedUnit);
 }
 
 /**
  * Computes a full pairwise distance matrix for a set of ports.
  *
+ * Inputs are normalized and deduplicated. LOCODEs shared by several ports use the port with
+ * the lowest WPI number and are reported in `ambiguous`; inputs with no match are reported
+ * in `unresolved`. Distances use the same 2-decimal precision as {@link calculateDistance}.
+ *
  * @param locodes - Array of UN/LOCODEs.
- * @returns A {@link DistanceMatrix} with distances in kilometers, rounded to whole km.
+ * @param options - See {@link DistanceMatrixOptions}.
+ * @returns A {@link DistanceMatrix} with distances in kilometers.
+ * @throws If `locodes` is not an array, or has more distinct entries than `maxPorts`.
+ *
+ * @example
+ * ```typescript
+ * const { distances, unresolved } = await calculateDistanceMatrix(['SGKEP', 'NLRTM', 'XXXXX']);
+ * distances.SGKEP.NLRTM; // km
+ * unresolved;            // ['XXXXX']
+ * ```
  */
-export async function calculateDistanceMatrix(locodes: string[] = []): Promise<DistanceMatrix> {
-    const index = getLocodeIndex();
-    const resolved = locodes
-        .map(code => ({ code: normalizeLocode(code), port: index.get(normalizeLocode(code))?.[0] ?? null }))
-        .filter((entry): entry is { code: string; port: Port } => entry.port !== null);
+export async function calculateDistanceMatrix(
+    locodes: string[] = [],
+    options: DistanceMatrixOptions = {}
+): Promise<DistanceMatrix> {
+    await loadData();
+    requireArray(locodes, 'locodes');
+    const opts = requireOptions<DistanceMatrixOptions>(options, 'matrix options', ['maxPorts', 'unit']);
+    const unit = requireUnit(opts.unit);
+    const maxPorts = opts.maxPorts ?? DEFAULT_MATRIX_MAX_PORTS;
+    if (!Number.isInteger(maxPorts) || maxPorts < 1) {
+        throw new RangeError(`maxPorts must be a positive integer. Received ${String(maxPorts)}.`);
+    }
 
-    const ports = resolved.map(({ code, port }) => ({ locode: code, name: port.name }));
-    const distances: Record<string, Record<string, number>> = {};
+    const unique: string[] = [];
+    const seen = new Set<string>();
+    for (const input of locodes) {
+        const key = normalizeLocode(input) ?? String(input);
+        if (!seen.has(key)) {
+            seen.add(key);
+            unique.push(key);
+        }
+    }
+    if (unique.length > maxPorts) {
+        throw new RangeError(
+            `calculateDistanceMatrix accepts at most ${maxPorts} distinct LOCODEs; received ${unique.length}. ` +
+            'Pass a larger options.maxPorts to raise the limit.'
+        );
+    }
+
+    const resolved: Array<{ code: string; port: Port }> = [];
+    const unresolved: string[] = [];
+    const ambiguous: AmbiguousLocode[] = [];
+
+    for (const code of unique) {
+        const candidates = locodeCandidates(code);
+        if (candidates.length === 0) {
+            unresolved.push(code);
+            continue;
+        }
+        if (candidates.length > 1) {
+            ambiguous.push({ locode: code, wpi_numbers: candidates.map(p => p.wpi_number) });
+        }
+        resolved.push({ code, port: candidates[0] });
+    }
+
+    const ports = resolved.map(({ code, port }) => ({ locode: code, wpi_number: port.wpi_number, name: port.name }));
+    // Null-prototype objects: keys are user-supplied codes, so avoid any
+    // chance of writing through to Object.prototype (e.g. "__proto__").
+    const distances: Record<string, Record<string, number>> = Object.create(null);
 
     for (const a of resolved) {
-        distances[a.code] = {};
-        for (const b of resolved) {
-            distances[a.code][b.code] = a.code === b.code
-                ? 0
-                : Math.round(haversineDistance(a.port.latitude, a.port.longitude, b.port.latitude, b.port.longitude));
+        distances[a.code] = Object.create(null);
+    }
+    for (let i = 0; i < resolved.length; i++) {
+        const a = resolved[i];
+        distances[a.code][a.code] = 0;
+        for (let j = i + 1; j < resolved.length; j++) {
+            const b = resolved[j];
+            const km = roundDistance(haversineDistance(a.port.latitude, a.port.longitude, b.port.latitude, b.port.longitude), unit);
+            distances[a.code][b.code] = km;
+            distances[b.code][a.code] = km;
         }
     }
 
-    return { ports, distances };
-}
-
-/**
- * Computes aggregated statistics for ports within a country.
- *
- * @param countryCode - ISO 3166-1 alpha-2 country code.
- * @returns A {@link PortCountryStats} summary.
- */
-export async function getPortStatsByCountry(countryCode: string = ''): Promise<PortCountryStats> {
-    validateRegex(countryCode, /^[A-Z]{2}$/, "Invalid country code format. Please provide a 2-letter uppercase ISO code, e.g., 'SG'.");
-    const ports = getCountryIndex().get(countryCode) || [];
-
-    const byHarborSize: Record<string, number> = {};
-    const byHarborType: Record<string, number> = {};
-    let withContainerFacility = 0;
-
-    for (const port of ports) {
-        if (port.harbor_size) byHarborSize[port.harbor_size] = (byHarborSize[port.harbor_size] ?? 0) + 1;
-        if (port.harbor_type) byHarborType[port.harbor_type] = (byHarborType[port.harbor_type] ?? 0) + 1;
-        if (port.facility_container) withContainerFacility++;
-    }
-
-    return { total: ports.length, byHarborSize, byHarborType, withContainerFacility };
+    return { ports, distances, unresolved, ambiguous };
 }
 
 /**
@@ -795,8 +524,25 @@ export async function getPortStatsByCountry(countryCode: string = ''): Promise<P
  * @returns True if the code exists in the dataset.
  */
 export async function validateLocode(code: string = ''): Promise<boolean> {
-    if (typeof code !== 'string') return false;
+    await loadData();
     const normalized = normalizeLocode(code);
-    if (!/^[A-Z]{2}[A-Z0-9]{3}$/.test(normalized)) return false;
+    if (normalized === null || !LOCODE_PATTERN.test(normalized)) return false;
     return getLocodeIndex().has(normalized);
+}
+
+/**
+ * Returns provenance and version information for the bundled dataset.
+ * Does not decompress the dataset.
+ *
+ * @returns A {@link DataInfo} object.
+ *
+ * @example
+ * ```typescript
+ * const info = await getDataInfo();
+ * console.log(info.edition);      // "April 2025"
+ * console.log(info.record_count); // 3802
+ * ```
+ */
+export async function getDataInfo(): Promise<DataInfo> {
+    return { ...portsMeta, library_version: VERSION };
 }

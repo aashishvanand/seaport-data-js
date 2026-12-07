@@ -1,41 +1,72 @@
 {
   "name": "seaport-data-js",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "type": "commonjs",
   "description": "A comprehensive TypeScript library providing easy retrieval of seaport data based on UN/LOCODE, country codes, harbor characteristics, and facilities. Sourced from the NGA World Port Index. Includes LLM tool definitions for AI integration.",
   "main": "lib/index.js",
   "types": "types/index.d.ts",
-  "browser": "dist/seaport-data.min.js",
+  "browser": "browser/seaport-data.min.js",
   "exports": {
     ".": {
-      "types": "./types/index.d.ts",
-      "require": "./lib/index.js",
-      "default": "./lib/index.js"
+      "import": {
+        "types": "./esm/index.d.ts",
+        "default": "./esm/index.js"
+      },
+      "require": {
+        "types": "./types/index.d.ts",
+        "default": "./lib/index.js"
+      }
     },
     "./tools": {
-      "types": "./types/tools.d.ts",
-      "require": "./lib/tools.js",
-      "default": "./lib/tools.js"
-    }
+      "import": {
+        "types": "./esm/tools.d.ts",
+        "default": "./esm/tools.js"
+      },
+      "require": {
+        "types": "./types/tools.d.ts",
+        "default": "./lib/tools.js"
+      }
+    },
+    "./geojson": {
+      "import": {
+        "types": "./esm/geojson.d.ts",
+        "default": "./esm/geojson.js"
+      },
+      "require": {
+        "types": "./types/geojson.d.ts",
+        "default": "./lib/geojson.js"
+      }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "lib/",
-    "dist/",
+    "esm/",
+    "browser/",
     "types/",
     "LICENSE",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "test": "vitest run",
+    "test:package": "node scripts/smoke_test_package.cjs",
     "typecheck": "tsc --noEmit",
-    "build:types": "tsc --emitDeclarationOnly",
-    "build:transpile": "tsc -p tsconfig.build.json",
-    "build:lib": "webpack --config webpack.node.cjs",
-    "build:dist": "webpack --config webpack.browser.cjs",
-    "build:tools": "webpack --config webpack.tools.cjs",
-    "build": "npm run build:types && npm run build:transpile && npm run build:lib && npm run build:dist && npm run build:tools",
-    "check:duplicates": "tsx scripts/check_duplicates.ts",
-    "generate:compressed": "tsx scripts/compress_json.ts"
+    "typecheck:test": "tsc -p tsconfig.test.json --noEmit",
+    "clean": "node scripts/clean.cjs",
+    "build:version": "tsx scripts/write_version.ts",
+    "build:cjs": "tsc -p tsconfig.build.json",
+    "build:esm": "tsc -p tsconfig.esm.json && node scripts/write_esm_package.cjs",
+    "build:browser": "webpack --config webpack.browser.cjs",
+    "build": "npm run clean && npm run build:version && npm run build:cjs && npm run build:esm && npm run build:browser",
+    "prepack": "npm run build",
+    "version": "tsx scripts/write_version.ts && git add src/version.ts",
+    "validate:data": "tsx scripts/validate_data.ts",
+    "check:duplicates": "npm run validate:data",
+    "generate:metadata": "tsx scripts/generate_metadata.ts",
+    "generate:compressed": "tsx scripts/compress_json.ts",
+    "generate:data": "npm run generate:metadata && npm run generate:compressed && npm run validate:data",
+    "diff:data": "tsx scripts/diff_datasets.ts"
   },
   "dependencies": {
     "pako": "^3.0.2"
@@ -63,7 +94,7 @@
     "pub150"
   ],
   "author": "Aashish Vivekanand",
-  "license": "CC BY 4.0",
+  "license": "CC-BY-4.0",
   "engines": {
     "node": "^22.18.0 || >=24.11.0"
   },
@@ -81,8 +112,12 @@
     "path-browserify": "^1.0.1",
     "tsx": "^4.23.13",
     "typescript": "^7.0.2",
-    "vitest": "^5.0.0",
+    "vitest": "^5.1.2",
     "webpack": "^5.110.3",
     "webpack-cli": "^7.2.3"
-  }
+  },
+  "module": "esm/index.js",
+  "unpkg": "browser/seaport-data.min.js",
+  "jsdelivr": "browser/seaport-data.min.js",
+  "sideEffects": false
 }

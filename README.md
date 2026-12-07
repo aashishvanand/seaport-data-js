@@ -10,60 +10,137 @@ Sibling project to [airport-data-js](https://github.com/aashishvanand/airport-da
 npm install seaport-data-js
 ```
 
+Works in Node.js (CommonJS and ES modules), bundlers, and browsers. A standalone script-tag build is published at `browser/seaport-data.min.js` (global `SeaportData`).
+
 ## Usage
 
 ```typescript
-import { getPortByLocode, findPorts, findNearestPort } from 'seaport-data-js';
+import { getPortByLocode, findPorts, findNearestPort, findPortsForVessel } from 'seaport-data-js';
 
 const [rotterdam] = await getPortByLocode('NLRTM');
 console.log(rotterdam.name, rotterdam.channel_depth_m); // "Rotterdam" 11
 
 const largeSgPorts = await findPorts({ country_code: 'SG', harbor_size: 'Large' });
 
-const nearest = await findNearestPort(1.29, 103.85);
-console.log(nearest?.name, nearest?.distance); // nearest port + km
+const nearest = await findNearestPort(1.29, 103.85, { min_channel_depth_m: 12 }, { maxDistanceKm: 200 });
+console.log(nearest?.name, nearest?.distance); // nearest matching port + km
+
+const fits = await findPortsForVessel({ length_m: 300, beam_m: 48, draft_m: 14.5 }, { includeUnknown: false });
 ```
 
-### LLM tool-calling
+All functions are async. The dataset is decompressed lazily on the first call that needs it, using the native `DecompressionStream` where available.
+
+### LLM tool calling
+
+`seaport-data-js/tools` exports a strict JSON Schema tool definition for every function, plus `callPortTool` to execute tool calls. Schemas are closed (`additionalProperties: false`) and bounded (coordinate ranges, string patterns, `maxItems`, small default page sizes).
 
 ```typescript
-import { portTools } from 'seaport-data-js/tools';
+import * as seaports from 'seaport-data-js';
+import { portTools, callPortTool } from 'seaport-data-js/tools';
 
 const response = await anthropic.messages.create({
-    model: 'claude-sonnet-4-20250514',
-    messages: [...],
-    tools: portTools.map(t => ({
-        name: t.name,
-        description: t.description,
-        input_schema: t.parameters,
-    })),
+    model: 'claude-opus-5-5',
+    max_tokens: 1024,
+    messages,
+    tools: portTools.map(t => ({ name: t.name, description: t.description, input_schema: t.parameters })),
 });
+
+for (const block of response.content) {
+    if (block.type === 'tool_use') {
+        const result = await callPortTool(seaports, block.name, block.input as Record<string, unknown>);
+        // send `result` back as a tool_result
+    }
+}
+```
+
+### GeoJSON
+
+```typescript
+import { findPorts } from 'seaport-data-js';
+import { portsToGeoJSON } from 'seaport-data-js/geojson';
+
+map.addSource('ports', { type: 'geojson', data: portsToGeoJSON(await findPorts({ country_code: 'NL' })) });
 ```
 
 ## API
 
-- `getPortByLocode(locode)` — look up by 5-character UN/LOCODE (e.g. `"SGKEP"`)
-- `getPortsByCountryCode(countryCode)` — all ports in a country
-- `searchByName(query)` — substring match on name/alternate name
-- `getAutocompleteSuggestions(query)` — up to 10 prefix matches
-- `findNearbyPorts(lat, lon, radiusKm?)` — ports within a radius, nearest-first
-- `findNearestPort(lat, lon, filters?)` — single nearest match
-- `findPorts(filters)` — combine filters (country, harbor size/type, min channel depth, container/dry dock/pilotage flags)
-- `getPortCount(filters?)`
-- `getMultiplePorts(locodes[])`
-- `calculateDistance(locode1, locode2)`
-- `calculateDistanceMatrix(locodes[])`
-- `getPortStatsByCountry(countryCode)`
+**Lookup**
+- `getPortByLocode(locode)` — ports with a 5-character UN/LOCODE (e.g. `"SGKEP"`)
+- `getPortByWpiNumber(wpi)` / `getPortsByWpiNumbers(wpis[])` — by NGA WPI number, the stable unique ID
+- `lookupPorts(identifiers[])` — LOCODEs and/or WPI numbers, reporting `resolved` / `ambiguous` / `unresolved` per input
+- `getMultiplePorts(locodes[])` — one port (or `null`) per LOCODE
+- `getPortsByCountryCode(countryCode)`
 - `validateLocode(code)`
 
-See `types/index.d.ts` for the full `Port` interface (harbor size/type, depths, pilotage, tugs, cranes, lifts, supplies, repairs, dry dock, etc.).
+**Search**
+- `findPorts(filters?, { limit, offset, sortBy, order })` — combine filters (see below), paginate, sort
+- `getPortCount(filters?)`
+- `searchByName(query, { fuzzy, limit, offset })` — case-, whitespace- and accent-insensitive substring match; `fuzzy: true` tolerates typos and ranks by relevance
+- `getAutocompleteSuggestions(query, { limit, includeAlternateNames })` — prefix matches (default 10)
+
+**Geospatial** (every distance function accepts `unit: 'km' | 'nm' | 'mi'`)
+- `findNearbyPorts(lat, lon, radius?, { unit, limit, filters })` — nearest first
+- `findNearestPort(lat, lon, filters?, { maxDistance, maxDistanceKm, unit })`
+- `findPortsInBoundingBox({ south, west, north, east }, { filters, limit, offset, sortBy })` — antimeridian-aware
+- `findPortsNearRoute(waypoints, maxDistance, { unit, filters, sortBy, limit })` — ports near great-circle segments. **Geometric proximity only, not navigable maritime routing.**
+- `calculateDistance(locode1, locode2, { unit })`
+- `calculateDistanceMatrix(locodes[], { maxPorts, unit })` — deduplicated, bounded (default 100 ports), reports `unresolved` and `ambiguous`
+
+**Analysis**
+- `findPortsForVessel({ length_m, beam_m, draft_m }, { require, filters, underKeelClearance_m, includeUnknown, includeIncompatible })` — per-constraint `pass` / `fail` / `unknown`
+- `comparePorts(identifiers[])` — side-by-side comparison by category, flagging differing fields
+- `findAlternativePorts(reference, { radius, min_channel_depth_m, filters, limit })` — nearby substitutes with capability differences
+- `getPortStatsByCountry(code)` / `getPortStatsByRegion(name)` / `getPortStatsByWaterBody(name)` — counts, depth ranges, facility coverage
+
+**Discovery and metadata**
+- `getCountries()`, `getRegions({ country_code })`, `getWaterBodies({ country_code })` — valid filter values with port counts
+- `getDataInfo()` — source, edition, generation date, record count, checksums, library version
+
+The `Port` interface (harbor size/type, depths, vessel limits, pilotage, tugs, cranes, lifts, supplies, repairs, dry dock, ...) is in `src/types.ts`.
+
+### Filters
+
+`PortFilters` fields are combined with AND logic. Properties set to `undefined` are ignored.
+
+- Exact match: `wpi_number`, `locode`, `country_code`, `harbor_size`, `harbor_type`, `harbor_use`, `shelter_afforded`, `navarea`, `region`, `water_body`, `repairs`, `dry_dock`, `railway`
+- `min_channel_depth_m` — excludes ports whose channel depth is unknown
+- `has_pilotage`, `has_container_facility`, `has_dry_dock` — three-state (see below)
+- `flags` — three-state match on **any** boolean field, e.g. `{ flags: { crane_container: true, supply_fuel_oil: true } }`
+- `ranges` — inclusive min/max on **any** numeric field, e.g. `{ ranges: { max_vessel_length_m: { min: 300 } } }`; unknown values never match
 
 ## Data
 
-- **Source**: [NGA World Port Index](https://msi.nga.mil/Publications/WPI) (Pub. 150), April 2025 edition — a public-domain work of the U.S. Government. 3,802 ports after deduplication.
-- **Primary key**: `wpi_number` (NGA's own stable port ID). `locode` (UN/LOCODE) is populated for ~88% of ports; minor terminals without an assigned LOCODE have `locode: null`.
-- **Important**: most boolean facility/service fields (cranes, pilotage, supplies, etc.) use three states — `true`, `false`, or `null` (meaning "not recorded by NGA", not "absent"). Don't treat `null`/missing as `false` — WPI's own coverage of these fields is sparse for many smaller ports.
-- Data is refreshed by re-running `scripts/clean_wpi.py` (or its future TS equivalent) against a fresh WPI pull and regenerating `data/ports.json` → `src/ports.data.json` via `npm run generate:compressed`.
+- **Source**: [NGA World Port Index](https://msi.nga.mil/Publications/WPI) (Pub. 150), April 2025 edition — a public-domain work of the U.S. Government. 3,802 ports after deduplication. `getDataInfo()` returns the exact provenance.
+- **Primary key**: `wpi_number` (NGA's own stable port ID; usually an integer, but e.g. `9510.1` exists). `locode` (UN/LOCODE) is populated for ~88% of ports; minor terminals without an assigned LOCODE have `locode: null`.
+- **Shared LOCODEs**: 27 LOCODEs are assigned to more than one port (e.g. `ISFAS` → WPI 450 and 453). Single-result functions (`getMultiplePorts`, `calculateDistance`, `calculateDistanceMatrix`, ...) use the port with the **lowest WPI number**. `getPortByLocode` returns all of them; `lookupPorts` and the matrix report ambiguity; use a WPI number to pick a specific port.
+- **Three-state booleans**: most facility/service fields use `true`, `false`, or `null` (meaning "not recorded by NGA", not "absent"). Coverage is sparse for many ports. Filters match these states exactly: `false` matches only ports recorded as lacking the facility, and `null` finds ports where it is unknown. Vessel checks report missing data as `unknown`, never as a pass or fail.
+- **Input handling**: country codes and LOCODEs are case-insensitive and whitespace-tolerant. Out-of-range coordinates, negative distances, and wrongly typed arguments throw a `RangeError` / `TypeError`; unknown filter keys and options throw an `Error`.
+
+### Refreshing the data
+
+```bash
+# 1. Download the WPI GeoJSON export from https://msi.nga.mil/Publications/WPI
+python3 scripts/clean_wpi.py path/to/wpi_export.geojson --edition "April 2025"
+
+# 2. Regenerate metadata and the bundled payload, then validate
+npm run generate:data
+
+# 3. Review what changed against the committed dataset
+git show HEAD:data/ports.json > /tmp/old-ports.json
+npm run diff:data -- /tmp/old-ports.json data/ports.json        # add --json for machine-readable output
+```
+
+`npm run validate:data` checks field types against the `Port` interface, coordinate ranges, LOCODE and country-code syntax, duplicate WPI numbers, and that the bundled payload and metadata match `data/`. Shared LOCODEs and LOCODE/country-prefix mismatches are reported as warnings: they are kept as published by NGA.
+
+## Development
+
+```bash
+npm test               # unit tests (run against src/)
+npm run typecheck      # library types
+npm run typecheck:test # test types
+npm run build          # lib/ (CJS), esm/ (ESM), browser/ (UMD), types/
+npm run test:package   # pack, install the tarball, and load every entry point
+```
 
 ## License
 

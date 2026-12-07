@@ -1,0 +1,5 @@
+[
+  {"wpi_number": 1, "locode": "AAAAA", "name": "Alpha", "latitude": 10, "longitude": 20, "channel_depth_m": 10, "facility_container": true, "supply_fuel_oil": null},
+  {"wpi_number": 2, "locode": "BBBBB", "name": "Bravo", "latitude": 11, "longitude": 21, "channel_depth_m": null, "facility_container": null, "supply_fuel_oil": true},
+  {"wpi_number": 3, "locode": "CCCCC", "name": "Charlie", "latitude": 12, "longitude": 22, "channel_depth_m": 5, "facility_container": false, "supply_fuel_oil": false}
+]

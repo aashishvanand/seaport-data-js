@@ -1,9 +1,32 @@
+"""Convert an NGA World Port Index GeoJSON export into data/ports.json.
+
+Usage (from the repository root):
+
+    python3 scripts/clean_wpi.py data_source/wpi_april2025.geojson --edition "April 2025"
+    npm run generate:data   # metadata + compressed payload + validation
+
+Input: the WPI GeoJSON export from https://msi.nga.mil/Publications/WPI — a FeatureCollection
+whose feature properties use NGA's column names (World_Port_Index_Number, UN_LOCODE,
+Main_Port_Name, Latitude, Longitude, ...).
+
+Outputs:
+  data/ports.json     cleaned records, sorted by wpi_number
+  data/metadata.json  source URL, edition, source file name and SHA-256, generation date,
+                      record count (data_sha256 is filled in by scripts/generate_metadata.ts)
+"""
+
+import argparse
+import datetime
+import hashlib
 import json
+import os
 import re
 from collections import defaultdict, Counter
 
-SRC = "/Users/aashishvanand/Code/seaport/data_source/wpi_april2025.geojson"
-OUT = "/Users/aashishvanand/Code/seaport/data/ports.json"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_OUT = os.path.join(REPO_ROOT, "data", "ports.json")
+DEFAULT_META = os.path.join(REPO_ROOT, "data", "metadata.json")
+SOURCE_URL = "https://msi.nga.mil/Publications/WPI"
 
 MANUAL_ISO = {
     "Gibraltar": "GI",
@@ -44,6 +67,13 @@ def clean_region(v):
     return v if v else None
 
 def clean_num(v):
+    """Parse a number, mapping missing values and 0 to None.
+
+    WPI encodes "not recorded" as 0. For depths, widths, and vessel dimensions a real 0 is
+    physically meaningless, so None is correct. For tidal range a true 0 is possible
+    (micro-tidal seas), but it cannot be told apart from "not recorded" in the source, so it
+    is also mapped to None rather than asserting a precise zero.
+    """
     if v is None:
         return None
     try:
@@ -52,8 +82,26 @@ def clean_num(v):
         return None
     return None if n == 0 else n
 
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("source", help="Path to the WPI GeoJSON export")
+    parser.add_argument("--edition", required=True, help='WPI edition, e.g. "April 2025"')
+    parser.add_argument("--output", default=DEFAULT_OUT, help="Output ports JSON (default: data/ports.json)")
+    parser.add_argument("--metadata", default=DEFAULT_META, help="Output metadata JSON (default: data/metadata.json)")
+    parser.add_argument("--source-url", default=SOURCE_URL, help="Where the source file was downloaded from")
+    return parser.parse_args()
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
 def main():
-    d = json.load(open(SRC))
+    args = parse_args()
+    with open(args.source) as f:
+        d = json.load(f)
     feats = d["features"]
 
     # --- build country name -> ISO alpha-2 map via majority vote on UN_LOCODE prefix
@@ -219,11 +267,25 @@ def main():
     print("countries missing ISO code:", set(skipped_no_country))
     print("ports missing locode:", sum(1 for p in ports if p["locode"] is None))
 
-    import os
-    os.makedirs("/Users/aashishvanand/Code/seaport/data", exist_ok=True)
-    with open(OUT, "w") as f:
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
+    with open(args.output, "w") as f:
         json.dump(ports, f, indent=None, separators=(",", ":"))
-    print("wrote", OUT)
+    print("wrote", args.output)
+
+    metadata = {
+        "source": "NGA World Port Index (Pub. 150)",
+        "source_url": args.source_url,
+        "edition": args.edition,
+        "source_file": os.path.basename(args.source),
+        "source_sha256": sha256_file(args.source),
+        "generated_at": datetime.date.today().isoformat(),
+        "record_count": len(ports),
+        "data_sha256": None,
+    }
+    with open(args.metadata, "w") as f:
+        json.dump(metadata, f, indent=2)
+        f.write("\n")
+    print("wrote", args.metadata, "- run `npm run generate:data` to finish")
 
 if __name__ == "__main__":
     main()

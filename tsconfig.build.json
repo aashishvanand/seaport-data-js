@@ -1,10 +1,10 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "declaration": false,
-    "declarationDir": null,
-    "outDir": "./.tsbuild",
-    "types": ["node"],
-    "module": "commonjs"
-  }
+    "module": "commonjs",
+    "outDir": "./lib",
+    "declaration": true,
+    "declarationDir": "./types"
+  },
+  "exclude": ["node_modules", "lib", "esm", "browser", "tests", "src/pako-loader.global.ts"]
 }
