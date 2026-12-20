@@ -6,8 +6,8 @@ export const meta: Omit<DataInfo, 'library_version'> = {
     "source_url": "https://msi.nga.mil/Publications/WPI",
     "edition": "April 2025",
     "source_file": "wpi_april2025.geojson",
-    "source_sha256": null,
-    "generated_at": "2026-09-18",
+    "source_sha256": "5b65532c3b3c8ed406aa85acc6cbd137eb0b2a0951035c631f700b8f0351308e",
+    "generated_at": "2026-12-20",
     "record_count": 3802,
     "data_sha256": "f1114c565989799f5af77981e1bb6f7bec83709a3cf8ef848761cf05fdd57460"
 };
