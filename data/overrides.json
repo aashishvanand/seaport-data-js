@@ -1,0 +1,58 @@
+[
+  {
+    "wpi_number": 3770,
+    "field": "locode",
+    "from": "GBTOB",
+    "to": null,
+    "reason": "GBTOB is Tobermory, Scotland. The port is Tobermory, Ontario, which has no UN/LOCODE.",
+    "source": "UN/LOCODE (UNECE), checked 2026-12-24: GB TOB is Tobermory, subdivision AGB; no CA entry named Tobermory"
+  },
+  {
+    "wpi_number": 4210,
+    "field": "locode",
+    "from": "BSCBT",
+    "to": null,
+    "reason": "BSCBT is Cockburn Town, Bahamas. The port is Cockburn, Ontario, which has no UN/LOCODE.",
+    "source": "UN/LOCODE (UNECE), checked 2026-12-24: BS CBT is Cockburn Town; no CA entry named Cockburn"
+  },
+  {
+    "wpi_number": 8680,
+    "field": "locode",
+    "from": "RULED",
+    "to": "USPIE",
+    "reason": "RULED is Saint Petersburg, Russia. The port is St Petersburg, Florida.",
+    "source": "UN/LOCODE (UNECE), checked 2026-12-24: US PIE is Saint Petersburg, FL, function 1 (port), 2746N 08241W"
+  },
+  {
+    "wpi_number": 10978,
+    "field": "locode",
+    "from": "COAMB",
+    "to": null,
+    "reason": "COAMB has a Colombian prefix and is not a listed code. The port is Amber Cove, Dominican Republic, which has no UN/LOCODE.",
+    "source": "UN/LOCODE (UNECE), checked 2026-12-24: no CO AMB entry; no DO entry named Amber Cove"
+  },
+  {
+    "wpi_number": 11782,
+    "field": "locode",
+    "from": "BRSAA",
+    "to": null,
+    "reason": "BRSAA is Salinas, an inland place in Minas Gerais, Brazil. The port is Salina, Bonaire, which has no UN/LOCODE.",
+    "source": "UN/LOCODE (UNECE), checked 2026-12-24: BR SAA is Salinas, MG, with no port function; no BQ entry named Salina"
+  },
+  {
+    "wpi_number": 46340,
+    "field": "locode",
+    "from": "GCCOG",
+    "to": "GQCOG",
+    "reason": "GC is not an ISO 3166-1 country code. Typo for GQ (Equatorial Guinea).",
+    "source": "UN/LOCODE (UNECE), checked 2026-12-24: GQ COG is Cogo, function 1 (port)"
+  },
+  {
+    "wpi_number": 62118,
+    "field": "locode",
+    "from": "JBHBI",
+    "to": "JPHBI",
+    "reason": "JB is not an ISO 3166-1 country code. Typo for JP (Japan).",
+    "source": "UN/LOCODE (UNECE), checked 2026-12-24: JP HBI is Hibiki-Nada (listed with functions 3 and 6, not 1)"
+  }
+]

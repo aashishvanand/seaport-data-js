@@ -67,6 +67,7 @@ export interface Port {
     entrance_restriction_ice: boolean | null;
     entrance_restriction_other: boolean | null;
     overhead_limits: boolean | null;
+    /** Always null in the current dataset: see https://github.com/aashishvanand/seaport-data-js/issues/70 */
     underkeel_clearance_mgmt: boolean | null;
     good_holding_ground: boolean | null;
     turning_area: boolean | null;
@@ -411,6 +412,8 @@ export interface DataInfo {
     generated_at: string;
     /** Number of port records */
     record_count: number;
+    /** Number of sourced corrections (data/overrides.json) applied on top of the source data */
+    overrides_applied: number;
     /** SHA-256 of data/ports.json */
     data_sha256: string;
     /** Version of seaport-data-js */

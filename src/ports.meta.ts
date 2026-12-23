@@ -7,7 +7,8 @@ export const meta: Omit<DataInfo, 'library_version'> = {
     "edition": "April 2025",
     "source_file": "wpi_april2025.geojson",
     "source_sha256": "5b65532c3b3c8ed406aa85acc6cbd137eb0b2a0951035c631f700b8f0351308e",
-    "generated_at": "2026-12-20",
+    "generated_at": "2026-12-23",
     "record_count": 3802,
-    "data_sha256": "f1114c565989799f5af77981e1bb6f7bec83709a3cf8ef848761cf05fdd57460"
+    "overrides_applied": 7,
+    "data_sha256": "6e27bb0a2763ae033c027afb916521e0c1e7b7dbf6649c61cd801489b503ec7e"
 };

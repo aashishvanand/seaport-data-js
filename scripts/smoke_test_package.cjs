@@ -4,11 +4,13 @@
  *   - require() of seaport-data-js, /tools and /geojson                  (CommonJS)
  *   - import of seaport-data-js, /tools and /geojson                     (ESM)
  *   - browser/seaport-data.min.js in a browser-like global scope         (UMD, no Node globals)
- * It also checks the tarball contains only the expected top-level paths.
+ * It also checks the tarball contains only the expected top-level paths, and builds the release
+ * data bundle and verifies its checksums.
  *
  * Usage: npm run test:package   (runs the build first)
  */
 const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -71,7 +73,25 @@ try {
     `);
     process.stdout.write(execFileSync(process.execPath, ['esm.mjs'], { cwd: consumer, encoding: 'utf8' }));
 
-    // 5. UMD in a browser-like global scope (no require/module/process).
+    // 5. Release data bundle: unpack it and check every file against SHA256SUMS.
+    run(['run', 'build:bundle', '--', work], root);
+    const bundleName = `seaport-data-${require('../package.json').version}`;
+    const unpacked = path.join(work, 'unpacked');
+    fs.mkdirSync(unpacked);
+    execFileSync('tar', ['-xzf', path.join(work, `${bundleName}.tar.gz`), '-C', unpacked]);
+    const bundleDir = path.join(unpacked, bundleName);
+    const sums = fs.readFileSync(path.join(bundleDir, 'SHA256SUMS'), 'utf8').trim().split('\n').map(line => line.split('  '));
+    assert.deepEqual(sums.map(([, file]) => file).sort(),
+        ['conformance/cases.json', 'metadata.json', 'port.schema.json', 'ports.json', 'tools.json']);
+    for (const [expected, file] of sums) {
+        const actual = createHash('sha256').update(fs.readFileSync(path.join(bundleDir, file))).digest('hex');
+        assert.equal(actual, expected, `Checksum mismatch in data bundle: ${file}`);
+    }
+    const bundleMeta = JSON.parse(fs.readFileSync(path.join(bundleDir, 'metadata.json'), 'utf8'));
+    assert.equal(bundleMeta.data_sha256, sums.find(([, file]) => file === 'ports.json')[0]);
+    console.log('data bundle ok');
+
+    // 6. UMD in a browser-like global scope (no require/module/process).
     const umd = fs.readFileSync(path.join(consumer, 'node_modules/seaport-data-js/browser/seaport-data.min.js'), 'utf8');
     const context = { atob, TextDecoder, Uint8Array, DecompressionStream };
     context.globalThis = context;
