@@ -28,6 +28,7 @@ export * from './features/stats.js';
 export * from './features/geo-search.js';
 export * from './features/vessel.js';
 export * from './features/compare.js';
+export * from './features/local-time.js';
 
 /** Options for {@link searchByName}. */
 export interface SearchOptions {

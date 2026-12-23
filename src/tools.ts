@@ -275,6 +275,16 @@ export const portTools: ToolDefinition[] = [
         'Pairwise great-circle distances between up to 25 seaports. Reports unresolved and ambiguous LOCODEs.',
         { locodes: { type: 'array', items: locode('UN/LOCODE'), minItems: 1, maxItems: 25, description: 'UN/LOCODEs' }, unit },
         ['locodes']),
+    tool('getPortLocalTime',
+        'Get the local date, time and UTC offset at a seaport (daylight saving included), now or at a given instant. Useful for local arrival times.',
+        {
+            identifier,
+            date: {
+                type: 'string', maxLength: 40,
+                description: 'Instant to convert: ISO 8601 with "Z" or a UTC offset, e.g. "2026-07-01T12:00:00Z". Default: now'
+            }
+        },
+        ['identifier']),
     tool('getPortStatsByCountry',
         'Aggregate statistics for a country: counts by harbor size/type, depth and vessel-size ranges, and facility/service coverage (present/absent/unknown).',
         { country_code: countryCode }, ['country_code']),
@@ -397,6 +407,7 @@ const adapters: Record<string, Adapter> = {
     },
     calculateDistance: (api, a) => api.calculateDistance(a.locode1 as string, a.locode2 as string, { unit: a.unit as Unit }),
     calculateDistanceMatrix: (api, a) => api.calculateDistanceMatrix(a.locodes as string[], { maxPorts: 25, unit: a.unit as Unit }),
+    getPortLocalTime: (api, a) => api.getPortLocalTime(a.identifier as string | number, a.date as string | undefined),
     getPortStatsByCountry: (api, a) => api.getPortStatsByCountry(a.country_code as string),
     getPortStatsByRegion: (api, a) => api.getPortStatsByRegion(a.region as string),
     getPortStatsByWaterBody: (api, a) => api.getPortStatsByWaterBody(a.water_body as string),

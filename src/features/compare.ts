@@ -12,7 +12,7 @@ import {
 
 /** Fields compared by {@link comparePorts}, grouped by category. */
 export const COMPARISON_FIELDS = {
-    location: ['country_code', 'region', 'water_body', 'latitude', 'longitude'],
+    location: ['country_code', 'region', 'water_body', 'latitude', 'longitude', 'timezone'],
     vessel_dimensions: ['max_vessel_length_m', 'max_vessel_beam_m', 'max_vessel_draft_m'],
     depths: ['channel_depth_m', 'anchorage_depth_m', 'cargo_pier_depth_m', 'oil_terminal_depth_m', 'lng_terminal_depth_m', 'tidal_range_m'],
     harbor: ['harbor_size', 'harbor_type', 'harbor_use', 'shelter_afforded', 'entrance_width_m', 'turning_area', 'good_holding_ground'],

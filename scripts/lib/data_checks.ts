@@ -69,3 +69,31 @@ export function checkOverrides(ports: PortRecord[], overrides: Override[], appli
     }
     return errors;
 }
+
+/** Whether this is an IANA name for a place. Generic `Etc/GMT±n` zones are not useful for a port. */
+export function isUsableTimezone(timezone: string): boolean {
+    if (!timezone.includes('/') || timezone.startsWith('Etc/')) return false;
+    try {
+        new Intl.DateTimeFormat('en', { timeZone: timezone });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+interface LocodeReviewFile {
+    not_listed: Array<{ wpi_number: number; locode: string }>;
+    no_port_function: Array<{ wpi_number: number; locode: string }>;
+    proposals: Array<{ wpi_number: number }>;
+}
+
+/** Checks that data/locode_review.json still describes the LOCODEs in the data. */
+export function checkReview(ports: PortRecord[], review: LocodeReviewFile): string[] {
+    const locodes = new Map(ports.map(p => [p.wpi_number, p.locode]));
+    const stale = [
+        ...[...review.not_listed, ...review.no_port_function].filter(r => locodes.get(r.wpi_number) !== r.locode),
+        ...review.proposals.filter(r => locodes.get(r.wpi_number) !== null)
+    ].map(r => r.wpi_number);
+    return stale.length === 0 ? [] :
+        [`data/locode_review.json is out of date for WPI ${stale.join(', ')}. Run \`npm run check:locodes\`.`];
+}

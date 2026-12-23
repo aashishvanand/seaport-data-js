@@ -10,5 +10,8 @@ export const meta: Omit<DataInfo, 'library_version'> = {
     "generated_at": "2026-12-23",
     "record_count": 3802,
     "overrides_applied": 7,
-    "data_sha256": "6e27bb0a2763ae033c027afb916521e0c1e7b7dbf6649c61cd801489b503ec7e"
+    "unlocode_edition": "2025-1",
+    "unlocode_sha256": "ad409fc7149b10f98d61190c34d9daf78b78bb8b31464cc66de1a89d09b01b5d",
+    "timezone_source": "geo-tz 8.1.11",
+    "data_sha256": "1cbc8a8b7c047a391aea22da4e4a475454dfb483ada36332e7cbfb396784fb7f"
 };

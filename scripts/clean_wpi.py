@@ -1,12 +1,12 @@
-"""Convert an NGA World Port Index GeoJSON export into data/ports.json.
+"""Convert an NGA World Port Index export (CSV or GeoJSON) into data/ports.json.
 
 Usage (from the repository root):
 
     python3 scripts/clean_wpi.py data_source/wpi_april2025.geojson --edition "April 2025"
     npm run generate:data   # metadata + compressed payload + validation
 
-Input: the WPI GeoJSON export from https://msi.nga.mil/Publications/WPI — a FeatureCollection
-whose feature properties use NGA's column names (World_Port_Index_Number, UN_LOCODE,
+Input: the WPI CSV from https://msi.nga.mil/Publications/WPI (UpdatedPub150.csv), or a GeoJSON
+export of it: a FeatureCollection whose feature properties use NGA's column names (World_Port_Index_Number, UN_LOCODE,
 Main_Port_Name, Latitude, Longitude, ...).
 
 Corrections in data/overrides.json are applied after cleaning. The run stops without writing
@@ -19,6 +19,7 @@ Outputs:
 """
 
 import argparse
+import csv
 import datetime
 import hashlib
 import json
@@ -123,9 +124,38 @@ def apply_overrides(ports, overrides):
         by_wpi[o["wpi_number"]][o["field"]] = o["to"]
     return len(overrides)
 
+def column_key(header):
+    """CSV header to the GeoJSON property name: 'Tidal Range (m)' -> 'Tidal_Range__m_' (31 characters at most)."""
+    return re.sub(r"[^A-Za-z0-9]", "_", header)[:31]
+
+# Numeric CSV columns that are not passed through clean_num().
+CSV_NUMBERS = ("World_Port_Index_Number", "Latitude", "Longitude", "Standard_Nautical_Chart")
+
+def csv_number(v):
+    """Parse a number; None if blank or not one number (some charts are lists, e.g. '12331, 12333')."""
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return None
+    return int(n) if n.is_integer() else n
+
+def load_properties(path):
+    """Read the export as a list of property dicts, one per row."""
+    if path.lower().endswith(".csv"):
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            rows = [{column_key(k): v for k, v in row.items() if k is not None} for row in csv.DictReader(f)]
+        if not rows or "World_Port_Index_Number" not in rows[0]:
+            raise SystemExit(f"{path} is not a WPI CSV")
+        for row in rows:
+            for key in CSV_NUMBERS:
+                row[key] = csv_number(row.get(key))
+        return rows
+    with open(path, encoding="utf-8") as f:
+        return [feature["properties"] for feature in json.load(f)["features"]]
+
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("source", help="Path to the WPI GeoJSON export")
+    parser.add_argument("source", help="Path to the WPI export (.csv or .geojson)")
     parser.add_argument("--edition", required=True, help='WPI edition, e.g. "April 2025"')
     parser.add_argument("--output", default=DEFAULT_OUT, help="Output ports JSON (default: data/ports.json)")
     parser.add_argument("--metadata", default=DEFAULT_META, help="Output metadata JSON (default: data/metadata.json)")
@@ -142,14 +172,11 @@ def sha256_file(path):
 
 def main():
     args = parse_args()
-    with open(args.source, encoding="utf-8") as f:
-        d = json.load(f)
-    feats = d["features"]
+    rows = load_properties(args.source)
 
     # --- build country name -> ISO alpha-2 map via majority vote on UN_LOCODE prefix
     votes = defaultdict(Counter)
-    for f in feats:
-        p = f["properties"]
+    for p in rows:
         loc = (p.get("UN_LOCODE") or "").strip().replace(" ", "")
         name = (p.get("Country_Code") or "").strip()
         if len(loc) == 5:
@@ -159,19 +186,17 @@ def main():
 
     # --- dedupe by World_Port_Index_Number, keeping the record with more populated fields
     def completeness(props):
-        return sum(1 for v in props.values() if v not in (None, "", " ", "Unknown", 0))
+        return sum(1 for v in props.values() if v not in (None, "", " ", "Unknown", 0, "0", "0.0"))
 
     best = {}
-    for f in feats:
-        p = f["properties"]
+    for p in rows:
         wpi_num = p["World_Port_Index_Number"]
-        if wpi_num not in best or completeness(p) > completeness(best[wpi_num]["properties"]):
-            best[wpi_num] = f
+        if wpi_num not in best or completeness(p) > completeness(best[wpi_num]):
+            best[wpi_num] = p
 
     ports = []
     skipped_no_country = []
-    for wpi_num, f in best.items():
-        p = f["properties"]
+    for wpi_num, p in best.items():
         name = (p.get("Country_Code") or "").strip()
         iso = country_iso.get(name)
         if not iso:
@@ -311,7 +336,7 @@ def main():
     except ValueError as e:
         raise SystemExit(str(e))
 
-    print("total input features:", len(feats))
+    print("total input features:", len(rows))
     print("deduped to:", len(ports))
     print("countries missing ISO code:", set(skipped_no_country))
     print("ports missing locode:", sum(1 for p in ports if p["locode"] is None))

@@ -92,6 +92,9 @@ map.addSource('ports', { type: 'geojson', data: portsToGeoJSON(await findPorts({
 - `findAlternativePorts(reference, { radius, min_channel_depth_m, filters, limit })` — nearby substitutes with capability differences
 - `getPortStatsByCountry(code)` / `getPortStatsByRegion(name)` / `getPortStatsByWaterBody(name)` — counts, depth ranges, facility coverage
 
+**Local time**
+- `getPortLocalTime(identifier, date?)` — local date, time and UTC offset at a port (daylight saving included), for a LOCODE or WPI number. String dates with a time need `Z` or a UTC offset
+
 **Discovery and metadata**
 - `getCountries()`, `getRegions({ country_code })`, `getWaterBodies({ country_code })` — valid filter values with port counts
 - `getDataInfo()` — source, edition, generation date, record count, checksums, library version
@@ -116,6 +119,8 @@ The `Port` interface (harbor size/type, depths, vessel limits, pilotage, tugs, c
 - **Three-state booleans**: most facility/service fields use `true`, `false`, or `null` (meaning "not recorded by NGA", not "absent"). Coverage is sparse for many ports. Filters match these states exactly: `false` matches only ports recorded as lacking the facility, and `null` finds ports where it is unknown. Vessel checks report missing data as `unknown`, never as a pass or fail.
 - **Input handling**: country codes and LOCODEs are case-insensitive and whitespace-tolerant. Out-of-range coordinates, negative distances, and wrongly typed arguments throw a `RangeError` / `TypeError`; unknown filter keys and options throw an `Error`.
 - **Corrections**: `data/overrides.json` lists the few values changed from what NGA publishes, each with a reason and a source. `getDataInfo().overrides_applied` is the count.
+- **Time zones**: `timezone` is an IANA name derived from the coordinates with [geo-tz](https://github.com/evansiroky/node-geo-tz) (boundaries © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/)). Offshore terminals use the zone of the nearest port in their country.
+- **LOCODE review**: LOCODEs are checked against the official UN/LOCODE release named in `getDataInfo().unlocode_edition`. `data/locode_review.json` lists codes that are not in UN/LOCODE or lack its port function, and proposes codes for ports without one. Nothing in it is applied until it is added to `data/overrides.json`.
 - **No data yet**: `underkeel_clearance_mgmt` is `null` for every port in this release.
 
 ### Using the data from other languages
@@ -125,16 +130,21 @@ Each GitHub Release (after 2.0.0) has a `seaport-data-<version>.tar.gz` with `po
 ### Refreshing the data
 
 ```bash
-# 1. Download the WPI GeoJSON export from https://msi.nga.mil/Publications/WPI
-python3 scripts/clean_wpi.py path/to/wpi_export.geojson --edition "April 2025"
+# 1. Download the WPI CSV (UpdatedPub150.csv) from https://msi.nga.mil/Publications/WPI
+python3 scripts/clean_wpi.py path/to/UpdatedPub150.csv --edition "April 2025"
 
-# 2. Regenerate metadata and the bundled payload, then validate
+# 2. Check the LOCODEs against the latest release from https://unlocode.unece.org/publications
+npm run check:locodes -- path/to/unlocode.zip --edition 2025-1
+
+# 3. Set time zones, regenerate metadata and the bundled payload, then validate
 npm run generate:data
 
-# 3. Review what changed against the committed dataset
+# 4. Review what changed against the committed dataset
 git show HEAD:data/ports.json > /tmp/old-ports.json
 npm run diff:data -- /tmp/old-ports.json data/ports.json        # add --json for machine-readable output
 ```
+
+A monthly workflow (`npm run check:editions`) opens an issue when NGA or UNECE publishes something newer. If a site refuses the request, the run fails and names the source to check by hand.
 
 `npm run validate:data` checks field types against the `Port` interface, coordinate ranges, LOCODE and country-code syntax, duplicate WPI numbers, fields with no data at all, that `data/overrides.json` is applied, and that the bundled payload and metadata match `data/`. Shared LOCODEs and LOCODE/country-prefix mismatches are reported as warnings: they are kept as published by NGA unless `data/overrides.json` corrects them. `clean_wpi.py` stops if an override no longer matches the source; review and remove that entry.
 
