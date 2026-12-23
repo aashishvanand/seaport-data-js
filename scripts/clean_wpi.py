@@ -142,7 +142,7 @@ def sha256_file(path):
 
 def main():
     args = parse_args()
-    with open(args.source) as f:
+    with open(args.source, encoding="utf-8") as f:
         d = json.load(f)
     feats = d["features"]
 
@@ -304,7 +304,7 @@ def main():
 
     ports.sort(key=lambda x: x["wpi_number"])
 
-    with open(args.overrides) as f:
+    with open(args.overrides, encoding="utf-8") as f:
         overrides = json.load(f)
     try:
         overrides_applied = apply_overrides(ports, overrides)
@@ -319,7 +319,7 @@ def main():
     print("overrides applied:", overrides_applied)
 
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
-    with open(args.output, "w") as f:
+    with open(args.output, "w", encoding="utf-8") as f:
         json.dump(ports, f, indent=None, separators=(",", ":"))
     print("wrote", args.output)
 
@@ -334,7 +334,7 @@ def main():
         "overrides_applied": overrides_applied,
         "data_sha256": None,
     }
-    with open(args.metadata, "w") as f:
+    with open(args.metadata, "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2)
         f.write("\n")
     print("wrote", args.metadata, "- run `npm run generate:data` to finish")

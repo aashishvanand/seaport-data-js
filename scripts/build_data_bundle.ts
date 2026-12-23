@@ -38,12 +38,16 @@ function main(outDir: string): void {
 
     const staging = path.join(outDir, name);
     fs.rmSync(staging, { recursive: true, force: true });
-    for (const [file, content] of Object.entries(files)) {
-        const target = path.join(staging, file);
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.writeFileSync(target, content);
+    try {
+        for (const [file, content] of Object.entries(files)) {
+            const target = path.join(staging, file);
+            fs.mkdirSync(path.dirname(target), { recursive: true });
+            fs.writeFileSync(target, content);
+        }
+        execFileSync('tar', ['-czf', `${name}.tar.gz`, name], { cwd: outDir, env: { ...process.env, COPYFILE_DISABLE: '1' } });
+    } finally {
+        fs.rmSync(staging, { recursive: true, force: true });
     }
-    execFileSync('tar', ['-czf', `${name}.tar.gz`, name], { cwd: outDir, env: { ...process.env, COPYFILE_DISABLE: '1' } });
     console.log(`Wrote ${path.join(outDir, `${name}.tar.gz`)} (${Object.keys(files).length} files).`);
 }
 

@@ -79,6 +79,8 @@ jobs:
 
       - name: Check if version already published
         id: check-version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           PACKAGE_VERSION=$(node -p "require('./package.json').version")
           NPM_VERSION=$(npm view seaport-data-js version 2>/dev/null || echo "0.0.0")
@@ -86,12 +88,26 @@ jobs:
           echo "npm-version=$NPM_VERSION" >> $GITHUB_OUTPUT
           if [ "$PACKAGE_VERSION" != "$NPM_VERSION" ]; then
             echo "should-publish=true" >> $GITHUB_OUTPUT
+            echo "should-release=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          echo "should-publish=false" >> $GITHUB_OUTPUT
+
+          # An earlier run may have published to npm but failed before finishing the GitHub Release.
+          # Finish it only from the commit npm published, so the bundle matches the npm version.
+          IS_DRAFT=$(gh release view "v$PACKAGE_VERSION" --json isDraft --jq .isDraft 2>/dev/null || echo "missing")
+          PUBLISHED_COMMIT=$(npm view "seaport-data-js@$PACKAGE_VERSION" gitHead 2>/dev/null || true)
+          if [ "$IS_DRAFT" = "false" ]; then
+            echo "should-release=false" >> $GITHUB_OUTPUT
+          elif [ "$PUBLISHED_COMMIT" = "$GITHUB_SHA" ]; then
+            echo "should-release=true" >> $GITHUB_OUTPUT
           else
-            echo "should-publish=false" >> $GITHUB_OUTPUT
+            echo "should-release=false" >> $GITHUB_OUTPUT
+            echo "::warning::v$PACKAGE_VERSION is on npm but has no published GitHub Release. Re-run the workflow run for commit ${PUBLISHED_COMMIT:-unknown} to create it."
           fi
 
       - name: Build data bundle
-        if: steps.check-version.outputs.should-publish == 'true'
+        if: steps.check-version.outputs.should-release == 'true'
         run: npm run build:bundle
 
       - name: Publish to NPM
@@ -99,7 +115,7 @@ jobs:
         run: npm publish --provenance --access public
 
       - name: Create GitHub Release
-        if: steps.check-version.outputs.should-publish == 'true'
+        if: steps.check-version.outputs.should-release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.check-version.outputs.package-version }}
@@ -115,9 +131,15 @@ jobs:
           else
             NOTES_ARGS=(--generate-notes)
           fi
+          BUNDLE="data-bundle/seaport-data-$VERSION.tar.gz"
           # Tag the exact commit that was published, not the default branch head.
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Release v$VERSION" "${NOTES_ARGS[@]}" \
-            "data-bundle/seaport-data-$VERSION.tar.gz"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            # A draft left by an interrupted run: complete it.
+            gh release upload "v$VERSION" "$BUNDLE" --clobber
+            gh release edit "v$VERSION" --target "$GITHUB_SHA" --draft=false
+          else
+            gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Release v$VERSION" "${NOTES_ARGS[@]}" "$BUNDLE"
+          fi
 
       - name: Skip publish (version unchanged)
         if: steps.check-version.outputs.should-publish == 'false'
