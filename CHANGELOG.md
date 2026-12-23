@@ -4,6 +4,33 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Release data bundle:** each GitHub Release now has a `seaport-data-<version>.tar.gz` with the dataset, metadata, a JSON Schema for `Port`, the LLM tool definitions, the conformance cases and SHA-256 checksums. Build it locally with `npm run build:bundle`.
+- **Conformance cases:** `conformance/cases.json` lists language-neutral calls and expected results, so ports to other languages can check they behave the same.
+- **Sourced corrections:** `data/overrides.json` holds corrections to the WPI data, each with a reason and a source. `getDataInfo()` reports how many were applied as `overrides_applied`.
+- **Validation:** `npm run validate:data` fails when a field is null for every port, and when an override is undocumented or missing from the data.
+
+### Fixed
+
+- **Wrong LOCODEs:** seven ports had a LOCODE that belongs to another place or is not valid. They are corrected against UN/LOCODE:
+
+  | WPI | Port | Was | Now |
+  |---|---|---|---|
+  | 3770 | Tobermory, Canada | `GBTOB` | `null` |
+  | 4210 | Cockburn, Canada | `BSCBT` | `null` |
+  | 8680 | St Petersburg, United States | `RULED` | `USPIE` |
+  | 10978 | Amber Cove, Dominican Republic | `COAMB` | `null` |
+  | 11782 | Salina, Caribbean Netherlands | `BRSAA` | `null` |
+  | 46340 | Cogo, Equatorial Guinea | `GCCOG` | `GQCOG` |
+  | 62118 | Hibikinada, Japan | `JBHBI` | `JPHBI` |
+
+  `GBTOB`, `BSCBT` and `RULED` now resolve only to Tobermory (Scotland), Cockburn Town (Bahamas) and St Petersburg (Russia). They were shared with the wrong port, so 24 LOCODEs are now shared instead of 27.
+
+- **Underkeel clearance:** `scripts/clean_wpi.py` treated the categorical values of `underkeel_clearance_mgmt` as missing. The field stays `null` for every port until the data is regenerated from the WPI export.
+
 ## [2.0.0] - 2026-12-07
 
 ### Breaking changes

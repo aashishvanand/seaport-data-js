@@ -90,6 +90,10 @@ jobs:
             echo "should-publish=false" >> $GITHUB_OUTPUT
           fi
 
+      - name: Build data bundle
+        if: steps.check-version.outputs.should-publish == 'true'
+        run: npm run build:bundle
+
       - name: Publish to NPM
         if: steps.check-version.outputs.should-publish == 'true'
         run: npm publish --provenance --access public
@@ -112,7 +116,8 @@ jobs:
             NOTES_ARGS=(--generate-notes)
           fi
           # Tag the exact commit that was published, not the default branch head.
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Release v$VERSION" "${NOTES_ARGS[@]}"
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Release v$VERSION" "${NOTES_ARGS[@]}" \
+            "data-bundle/seaport-data-$VERSION.tar.gz"
 
       - name: Skip publish (version unchanged)
         if: steps.check-version.outputs.should-publish == 'false'

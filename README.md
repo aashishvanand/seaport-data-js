@@ -112,9 +112,15 @@ The `Port` interface (harbor size/type, depths, vessel limits, pilotage, tugs, c
 
 - **Source**: [NGA World Port Index](https://msi.nga.mil/Publications/WPI) (Pub. 150), April 2025 edition — a public-domain work of the U.S. Government. 3,802 ports after deduplication. `getDataInfo()` returns the exact provenance.
 - **Primary key**: `wpi_number` (NGA's own stable port ID; usually an integer, but e.g. `9510.1` exists). `locode` (UN/LOCODE) is populated for ~88% of ports; minor terminals without an assigned LOCODE have `locode: null`.
-- **Shared LOCODEs**: 27 LOCODEs are assigned to more than one port (e.g. `ISFAS` → WPI 450 and 453). Single-result functions (`getMultiplePorts`, `calculateDistance`, `calculateDistanceMatrix`, ...) use the port with the **lowest WPI number**. `getPortByLocode` returns all of them; `lookupPorts` and the matrix report ambiguity; use a WPI number to pick a specific port.
+- **Shared LOCODEs**: 24 LOCODEs are assigned to more than one port (e.g. `ISFAS` → WPI 450 and 453). Single-result functions (`getMultiplePorts`, `calculateDistance`, `calculateDistanceMatrix`, ...) use the port with the **lowest WPI number**. `getPortByLocode` returns all of them; `lookupPorts` and the matrix report ambiguity; use a WPI number to pick a specific port.
 - **Three-state booleans**: most facility/service fields use `true`, `false`, or `null` (meaning "not recorded by NGA", not "absent"). Coverage is sparse for many ports. Filters match these states exactly: `false` matches only ports recorded as lacking the facility, and `null` finds ports where it is unknown. Vessel checks report missing data as `unknown`, never as a pass or fail.
 - **Input handling**: country codes and LOCODEs are case-insensitive and whitespace-tolerant. Out-of-range coordinates, negative distances, and wrongly typed arguments throw a `RangeError` / `TypeError`; unknown filter keys and options throw an `Error`.
+- **Corrections**: `data/overrides.json` lists the few values changed from what NGA publishes, each with a reason and a source. `getDataInfo().overrides_applied` is the count.
+- **No data yet**: `underkeel_clearance_mgmt` is `null` for every port in this release.
+
+### Using the data from other languages
+
+Each GitHub Release (after 2.0.0) has a `seaport-data-<version>.tar.gz` with `ports.json`, `metadata.json`, `port.schema.json` (JSON Schema of a port record), `tools.json` (the LLM tool definitions), `conformance/cases.json` (calls and expected results that a port of this library should reproduce) and `SHA256SUMS`. Build it locally with `npm run build:bundle`.
 
 ### Refreshing the data
 
@@ -130,7 +136,7 @@ git show HEAD:data/ports.json > /tmp/old-ports.json
 npm run diff:data -- /tmp/old-ports.json data/ports.json        # add --json for machine-readable output
 ```
 
-`npm run validate:data` checks field types against the `Port` interface, coordinate ranges, LOCODE and country-code syntax, duplicate WPI numbers, and that the bundled payload and metadata match `data/`. Shared LOCODEs and LOCODE/country-prefix mismatches are reported as warnings: they are kept as published by NGA.
+`npm run validate:data` checks field types against the `Port` interface, coordinate ranges, LOCODE and country-code syntax, duplicate WPI numbers, fields with no data at all, that `data/overrides.json` is applied, and that the bundled payload and metadata match `data/`. Shared LOCODEs and LOCODE/country-prefix mismatches are reported as warnings: they are kept as published by NGA unless `data/overrides.json` corrects them. `clean_wpi.py` stops if an override no longer matches the source; review and remove that entry.
 
 ## Development
 

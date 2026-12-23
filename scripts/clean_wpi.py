@@ -9,10 +9,13 @@ Input: the WPI GeoJSON export from https://msi.nga.mil/Publications/WPI — a Fe
 whose feature properties use NGA's column names (World_Port_Index_Number, UN_LOCODE,
 Main_Port_Name, Latitude, Longitude, ...).
 
+Corrections in data/overrides.json are applied after cleaning. The run stops without writing
+anything if an override no longer matches the source, so fixes made by NGA are noticed.
+
 Outputs:
   data/ports.json     cleaned records, sorted by wpi_number
   data/metadata.json  source URL, edition, source file name and SHA-256, generation date,
-                      record count (data_sha256 is filled in by scripts/generate_metadata.ts)
+                      record count, overrides applied (data_sha256 is filled in by scripts/generate_metadata.ts)
 """
 
 import argparse
@@ -26,6 +29,7 @@ from collections import defaultdict, Counter
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_OUT = os.path.join(REPO_ROOT, "data", "ports.json")
 DEFAULT_META = os.path.join(REPO_ROOT, "data", "metadata.json")
+DEFAULT_OVERRIDES = os.path.join(REPO_ROOT, "data", "overrides.json")
 SOURCE_URL = "https://msi.nga.mil/Publications/WPI"
 
 MANUAL_ISO = {
@@ -44,6 +48,21 @@ def tri(v):
         return None
     v = v.strip() if isinstance(v, str) else v
     return TRI.get(v, None)
+
+# Underkeel_Clearance_Management_ is categorical, unlike the Yes/No/Unknown columns:
+# "None" means the port has no such system, not that the value is missing.
+UKC = {"None": False, "Static": True, "Dynamic": True}
+
+def ukc(v):
+    """Whether the port has an underkeel clearance management system, of any kind."""
+    v = clean_str(v)
+    if v is None:
+        return None
+    if v in UKC:
+        return UKC[v]
+    if v in TRI:
+        return TRI[v]
+    raise SystemExit(f"Unrecognized Underkeel_Clearance_Management_ value {v!r}: add it to UKC in clean_wpi.py")
 
 REGION_SUFFIX_RE = re.compile(r"\s*--\s*\d+\s*$")
 
@@ -82,12 +101,35 @@ def clean_num(v):
         return None
     return None if n == 0 else n
 
+def apply_overrides(ports, overrides):
+    """Apply sourced corrections in place and return how many were applied.
+
+    Raises ValueError, changing nothing, if any override does not match the cleaned source.
+    """
+    by_wpi = {port["wpi_number"]: port for port in ports}
+    stale = []
+    for o in overrides:
+        port = by_wpi.get(o["wpi_number"])
+        where = f"WPI {o['wpi_number']} {o['field']}"
+        if port is None:
+            stale.append(f"{where}: port is not in the source")
+        elif o["field"] not in port:
+            stale.append(f"{where}: no such field")
+        elif port[o["field"]] != o["from"]:
+            stale.append(f"{where}: expected {o['from']!r}, source has {port[o['field']]!r}")
+    if stale:
+        raise ValueError("Stale overrides, review data/overrides.json:\n  " + "\n  ".join(stale))
+    for o in overrides:
+        by_wpi[o["wpi_number"]][o["field"]] = o["to"]
+    return len(overrides)
+
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source", help="Path to the WPI GeoJSON export")
     parser.add_argument("--edition", required=True, help='WPI edition, e.g. "April 2025"')
     parser.add_argument("--output", default=DEFAULT_OUT, help="Output ports JSON (default: data/ports.json)")
     parser.add_argument("--metadata", default=DEFAULT_META, help="Output metadata JSON (default: data/metadata.json)")
+    parser.add_argument("--overrides", default=DEFAULT_OVERRIDES, help="Corrections JSON (default: data/overrides.json)")
     parser.add_argument("--source-url", default=SOURCE_URL, help="Where the source file was downloaded from")
     return parser.parse_args()
 
@@ -174,7 +216,7 @@ def main():
             "entrance_restriction_ice": tri(p.get("Entrance_Restriction___Ice")),
             "entrance_restriction_other": tri(p.get("Entrance_Restriction___Other")),
             "overhead_limits": tri(p.get("Overhead_Limits")),
-            "underkeel_clearance_mgmt": tri(p.get("Underkeel_Clearance_Management_")),
+            "underkeel_clearance_mgmt": ukc(p.get("Underkeel_Clearance_Management_")),
             "good_holding_ground": tri(p.get("Good_Holding_Ground")),
             "turning_area": tri(p.get("Turning_Area")),
             "port_security": tri(p.get("Port_Security")),
@@ -262,10 +304,19 @@ def main():
 
     ports.sort(key=lambda x: x["wpi_number"])
 
+    with open(args.overrides) as f:
+        overrides = json.load(f)
+    try:
+        overrides_applied = apply_overrides(ports, overrides)
+    except ValueError as e:
+        raise SystemExit(str(e))
+
     print("total input features:", len(feats))
     print("deduped to:", len(ports))
     print("countries missing ISO code:", set(skipped_no_country))
     print("ports missing locode:", sum(1 for p in ports if p["locode"] is None))
+
+    print("overrides applied:", overrides_applied)
 
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     with open(args.output, "w") as f:
@@ -280,6 +331,7 @@ def main():
         "source_sha256": sha256_file(args.source),
         "generated_at": datetime.date.today().isoformat(),
         "record_count": len(ports),
+        "overrides_applied": overrides_applied,
         "data_sha256": None,
     }
     with open(args.metadata, "w") as f:

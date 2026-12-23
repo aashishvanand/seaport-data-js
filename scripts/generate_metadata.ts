@@ -1,7 +1,7 @@
 /**
  * Writes data/metadata.json describing the current data/ports.json.
  *
- * Source fields (source, source_url, edition, source_file, source_sha256) are written by
+ * Source fields (source, source_url, edition, source_file, source_sha256, overrides_applied) are written by
  * scripts/clean_wpi.py and preserved here. This script recomputes record_count and
  * data_sha256, and updates generated_at only when the data itself changed.
  *
@@ -33,6 +33,7 @@ const metadata = {
     source_sha256: existing.source_sha256 ?? null,
     generated_at: changed || !existing.generated_at ? new Date().toISOString().slice(0, 10) : existing.generated_at,
     record_count: ports.length,
+    overrides_applied: existing.overrides_applied ?? 0,
     data_sha256: dataSha256
 };
 

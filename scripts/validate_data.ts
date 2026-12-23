@@ -6,6 +6,8 @@
  *   - missing fields, unexpected fields, or values whose type does not match the `Port` interface
  *   - non-finite or out-of-range coordinates
  *   - malformed LOCODEs or country codes
+ *   - fields that are null in every record (except KNOWN_EMPTY_FIELDS)
+ *   - data/overrides.json entries that are undocumented or not reflected in the data
  *   - src/ports.data.ts not matching data/ports.json, or metadata out of sync
  *
  * Warnings (reported, do not fail):
@@ -21,8 +23,9 @@ import { meta as bundledMeta } from '../src/ports.meta';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { checkCoverage, checkOverrides, fieldCoverage, type Override } from './lib/data_checks';
+import { readPortSchema, type FieldType } from './lib/port_schema';
 
-type FieldType = { base: 'number' | 'string' | 'boolean'; nullable: boolean };
 type Record_ = Record<string, unknown>;
 
 const root = path.join(__dirname, '..');
@@ -35,29 +38,6 @@ function error(message: string): void {
 
 function warn(message: string): void {
     warnings.push(message);
-}
-
-/**
- * Reads the field names and types of the `Port` interface from src/types.ts, so the
- * validator always matches the published types.
- */
-function readPortSchema(): Map<string, FieldType> {
-    const source = fs.readFileSync(path.join(root, 'src/types.ts'), 'utf8');
-    const match = source.match(/export interface Port \{([\s\S]*?)\n\}/);
-    if (!match) throw new Error('Could not find `export interface Port` in src/types.ts');
-
-    const schema = new Map<string, FieldType>();
-    for (const line of match[1].split('\n')) {
-        const field = line.match(/^\s{4}(\w+):\s*([^;]+);/);
-        if (!field) continue;
-        const parts = field[2].split('|').map(t => t.trim());
-        const base = parts.find(t => t !== 'null') as FieldType['base'];
-        if (!['number', 'string', 'boolean'].includes(base)) {
-            throw new Error(`Unsupported type for Port.${field[1]}: ${field[2]}`);
-        }
-        schema.set(field[1], { base, nullable: parts.includes('null') });
-    }
-    return schema;
 }
 
 function label(port: Record_): string {
@@ -168,7 +148,11 @@ function main(): void {
     const ports = JSON.parse(rawPorts.toString('utf8')) as Record_[];
     if (!Array.isArray(ports)) throw new Error('data/ports.json must contain an array');
 
-    validateRecords(ports, readPortSchema());
+    const schema = readPortSchema();
+    validateRecords(ports, schema);
+    checkCoverage(fieldCoverage(ports, schema.keys())).forEach(error);
+    const overrides = JSON.parse(fs.readFileSync(path.join(root, 'data/overrides.json'), 'utf8')) as Override[];
+    checkOverrides(ports, overrides, bundledMeta.overrides_applied).forEach(error);
     validatePayload(rawPorts);
 
     for (const message of warnings) console.warn(`WARN: ${message}`);

@@ -66,6 +66,7 @@
     "generate:metadata": "tsx scripts/generate_metadata.ts",
     "generate:compressed": "tsx scripts/compress_json.ts",
     "generate:data": "npm run generate:metadata && npm run generate:compressed && npm run validate:data",
+    "build:bundle": "tsx scripts/build_data_bundle.ts",
     "diff:data": "tsx scripts/diff_datasets.ts"
   },
   "dependencies": {
