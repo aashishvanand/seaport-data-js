@@ -20,6 +20,10 @@ npm-debug.log*
 .tsbuild/
 .tsbuild-esm/
 *.tgz
+/data-bundle/
+
+# Wrangler local state
+.wrangler/
 
 data_source/
 data/*.csv
