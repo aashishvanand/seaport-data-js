@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Time zones:** every port has a `timezone` (IANA name), and `getPortLocalTime(identifier, date?)` returns the local date, time and UTC offset. It is also available as an LLM tool.
+- **UN/LOCODE cross-check:** `npm run check:locodes` compares the dataset with an official UN/LOCODE release and writes `data/locode_review.json`. `getDataInfo()` reports the release as `unlocode_edition` and `unlocode_sha256`, and the time zone source as `timezone_source`.
+- **Edition check:** a monthly workflow opens an issue when NGA or UNECE publishes a newer edition.
+- **CSV input:** `scripts/clean_wpi.py` reads the CSV that NGA publishes, as well as a GeoJSON export of it.
 - **Release data bundle:** each GitHub Release now has a `seaport-data-<version>.tar.gz` with the dataset, metadata, a JSON Schema for `Port`, the LLM tool definitions, the conformance cases and SHA-256 checksums. Build it locally with `npm run build:bundle`.
 - **Conformance cases:** `conformance/cases.json` lists language-neutral calls and expected results, so ports to other languages can check they behave the same.
 - **Sourced corrections:** `data/overrides.json` holds corrections to the WPI data, each with a reason and a source. `getDataInfo()` reports how many were applied as `overrides_applied`.

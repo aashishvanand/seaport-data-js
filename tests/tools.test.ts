@@ -68,6 +68,7 @@ describe('callPortTool', () => {
             findAlternativePorts: { reference: 'NLRTM', radius: 100 },
             calculateDistance: { locode1: 'SGKEP', locode2: 'NLRTM', unit: 'nm' },
             calculateDistanceMatrix: { locodes: ['SGKEP', 'NLRTM'] },
+            getPortLocalTime: { identifier: 'SGKEP', date: '2026-07-01T12:00:00Z' },
             getPortStatsByCountry: { country_code: 'SG' },
             getPortStatsByRegion: { region: 'Singapore' },
             getPortStatsByWaterBody: { water_body: 'Singapore Strait' },

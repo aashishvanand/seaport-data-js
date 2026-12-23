@@ -7,7 +7,7 @@ export type PortRecord = Record<string, unknown> & { wpi_number: number };
 
 /** Field categories reported in a diff. Fields not listed here are reported under `other`. */
 export const DIFF_CATEGORIES: Record<string, (field: string) => boolean> = {
-    identity: f => ['locode', 'name', 'alternate_name', 'country_code', 'country_name', 'region', 'water_body'].includes(f),
+    identity: f => ['locode', 'name', 'alternate_name', 'country_code', 'country_name', 'region', 'water_body', 'timezone'].includes(f),
     coordinates: f => f === 'latitude' || f === 'longitude',
     depths: f => f.endsWith('_depth_m') || f === 'tidal_range_m' || f === 'entrance_width_m',
     vessel_limits: f => f.includes('max_vessel_'),

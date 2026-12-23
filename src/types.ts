@@ -38,6 +38,8 @@ export interface Port {
     latitude: number;
     /** Longitude in decimal degrees */
     longitude: number;
+    /** IANA time zone, e.g. "Asia/Singapore". Derived from the coordinates; not part of the WPI. */
+    timezone: string;
 
     /** "Very Small" | "Small" | "Medium" | "Large" */
     harbor_size: string | null;
@@ -414,6 +416,12 @@ export interface DataInfo {
     record_count: number;
     /** Number of sourced corrections (data/overrides.json) applied on top of the source data */
     overrides_applied: number;
+    /** UN/LOCODE release the LOCODEs were checked against, e.g. "2025-1" */
+    unlocode_edition: string | null;
+    /** SHA-256 of that release's zip file */
+    unlocode_sha256: string | null;
+    /** Where `timezone` comes from, e.g. "geo-tz 8.1.11" */
+    timezone_source: string;
     /** SHA-256 of data/ports.json */
     data_sha256: string;
     /** Version of seaport-data-js */

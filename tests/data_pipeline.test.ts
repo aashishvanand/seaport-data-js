@@ -2,7 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { checkCoverage, checkOverrides, fieldCoverage, type Override } from '../scripts/lib/data_checks';
+import { checkCoverage, checkOverrides, checkReview, fieldCoverage, isUsableTimezone, type Override } from '../scripts/lib/data_checks';
+import { diffWithExport, editionMarker, editionReport, latestUnlocodeEdition } from '../scripts/lib/editions';
+import { parseCoordinates, parseCsvLine, parseUnlocode, reviewLocodes } from '../scripts/lib/unlocode';
 import { readPortSchema, toJsonSchema } from '../scripts/lib/port_schema';
 
 describe('field coverage', () => {
@@ -82,6 +84,24 @@ describe('clean_wpi.py', () => {
         expect(ports.map((p: { underkeel_clearance_mgmt: unknown }) => p.underkeel_clearance_mgmt)).toEqual([false, true, null]);
     });
 
+    test('reads the CSV published by NGA like the GeoJSON export', () => {
+        const file = (name: string) => path.join(dir, name);
+        writeFileSync(file('none.json'), '[]');
+        writeFileSync(file('wpi.csv'), '\uFEFFWorld Port Index Number,Main Port Name,UN/LOCODE,Country Code,Tidal Range (m),' +
+            'Underkeel Clearance Management System,Services -Steam,Standard Nautical Chart,Latitude,Longitude\r\n' +
+            '9510.1,"Port, One",TT AAA,Testland,0.0,Dynamic,Yes,"12331, 12333",1.5,-2\r\n' +
+            '20.0,Port Two,TT BBB,Testland,1.2,None,No,18400,3,4\r\n');
+        const run = spawnSync('python3', ['scripts/clean_wpi.py', file('wpi.csv'), '--edition', 'Test', '--output', file('ports.json'),
+            '--metadata', file('metadata.json'), '--overrides', file('none.json')], { encoding: 'utf8' });
+        expect(run.stderr).toBe('');
+        const ports = JSON.parse(readFileSync(file('ports.json'), 'utf8'));
+        expect(ports).toMatchObject([
+            { wpi_number: 20, locode: 'TTBBB', tidal_range_m: 1.2, underkeel_clearance_mgmt: false, service_steam: false, standard_nautical_chart: 18400 },
+            { wpi_number: 9510.1, name: 'Port, One', locode: 'TTAAA', tidal_range_m: null, underkeel_clearance_mgmt: true, service_steam: true,
+                standard_nautical_chart: null, latitude: 1.5, longitude: -2 }
+        ]);
+    });
+
     test('applies overrides and counts them in the metadata', () => {
         const { status, ports, metadata } = clean([feature(1, 'XXAAA', 'Unknown')],
             [{ wpi_number: 1, field: 'locode', from: 'XXAAA', to: 'TTAAA', reason: 'r', source: 's' }]);
@@ -96,5 +116,79 @@ describe('clean_wpi.py', () => {
         expect(status).not.toBe(0);
         expect(stderr).toContain("WPI 1 locode: expected 'XXAAA', source has 'TTAAA'");
         expect(ports).toBeNull();
+    });
+});
+
+describe('time zones', () => {
+    test('only IANA names of places are accepted', () => {
+        expect(['Asia/Singapore', 'America/Argentina/Ushuaia'].every(isUsableTimezone)).toBe(true);
+        expect(['Etc/GMT+6', 'UTC', 'Mars/Olympus', ''].some(isUsableTimezone)).toBe(false);
+    });
+});
+
+describe('UN/LOCODE review', () => {
+    // Columns: change, country, location, name, ASCII name, subdivision, function, status, date, IATA, coordinates, remarks
+    const csv = [
+        ',TT,,.TESTLAND,,,,,,,,',
+        '=,TT,,Old = New,Old = New,,,,,,,',
+        ',TT,AAA,"Alpha, Port",Alpha,,1-------,RL,0101,,0100N 00200E,',
+        ',TT,INL,Inland,Inland,,--3-----,RL,0101,,0100N 00200E,',
+        ',TT,NEW,São Novo,Sao Novo,,1-------,RL,0101,,0502S 01000W,',
+        ',TT,BIG,Big City,Big City,,1-------,RL,0101,,0500S 01000W,',
+        ',XX,FOR,Foreign,Foreign,,1-------,RL,0101,,0500S 01000W,'
+    ].join('\n');
+    const port = (wpi_number: number, locode: string | null, latitude = 1, longitude = 2, name = 'Port') =>
+        ({ wpi_number, locode, name, alternate_name: null, country_code: 'TT', latitude, longitude });
+
+    test('parses quoted fields and coordinates', () => {
+        expect(parseCsvLine('a,"b, ""c""",')).toEqual(['a', 'b, "c"', '']);
+        expect(parseCoordinates('0530S 01015W')).toEqual({ lat: -5.5, lon: -10.25 });
+        expect(parseCoordinates('')).toBeNull();
+        expect(parseUnlocode(csv).map(e => e.locode)).toEqual(['TTAAA', 'TTINL', 'TTNEW', 'TTBIG', 'XXFOR']);
+    });
+
+    test('reports unknown codes, codes without the port function, and nearby proposals', () => {
+        const review = reviewLocodes([
+            port(1, 'TTAAA'), port(2, 'TTZZZ'), port(3, 'TTINL'), port(4, null, -5, -10, 'Sao Novo'), port(5, null, 40, 40), port(6, 'TTBIG')
+        ], parseUnlocode(csv));
+        expect(review.not_listed.map(r => r.locode)).toEqual(['TTZZZ']);
+        expect(review.no_port_function.map(r => r.locode)).toEqual(['TTINL']);
+        expect(review.proposals).toHaveLength(1);
+        expect(review.proposals[0]).toMatchObject({
+            wpi_number: 4,
+            candidates: [{ locode: 'TTNEW', name_match: true }, { locode: 'TTBIG', name_match: false, distance_km: 0, in_use_by: [6] }]
+        });
+    });
+
+    test('a review that no longer matches the data is out of date', () => {
+        const review = { not_listed: [], no_port_function: [{ wpi_number: 1, locode: 'TTINL' }], proposals: [{ wpi_number: 2 }] };
+        expect(checkReview([{ wpi_number: 1, locode: 'TTINL' }, { wpi_number: 2, locode: null }], review)).toEqual([]);
+        expect(checkReview([{ wpi_number: 1, locode: null }, { wpi_number: 2, locode: 'TTNEW' }], review)[0]).toContain('WPI 1, 2');
+    });
+});
+
+describe('edition check', () => {
+    const recorded = { edition: 'April 2025', source_sha256: 'aaa', unlocode_edition: '2025-1' };
+
+    test('finds the newest official UN/LOCODE release', () => {
+        const link = (e: string) => `<a href="https://example.org/-/jobs/artifacts/${e}/download?job=package-release">`;
+        expect(latestUnlocodeEdition(link('2025-1') + link('2025-2') + link('2024-2'))).toBe('2025-2');
+        expect(() => latestUnlocodeEdition('<html></html>')).toThrow(/Has the page changed/);
+    });
+
+    test('reports only what changed', () => {
+        expect(editionReport(recorded, { wpiSha256: 'aaa', unlocodeEdition: '2025-1' }, '')).toBeNull();
+        const wpi = { wpiSha256: 'bbb', unlocodeEdition: '2025-1' };
+        const report = editionReport(recorded, wpi, 'Ports: 1 → 2')!;
+        expect(report).toContain('Ports: 1 → 2');
+        expect(report).toContain(editionMarker(wpi));
+        expect(report).not.toContain('## UN/LOCODE');
+        expect(editionReport(recorded, { wpiSha256: 'aaa', unlocodeEdition: '2025-2' }, '')).not.toContain('## World Port Index');
+    });
+
+    test('ignores fields that the WPI does not contain', () => {
+        const current = [{ wpi_number: 1, name: 'A', timezone: 'Asia/Singapore', standard_nautical_chart: 0 }];
+        expect(diffWithExport(current, [{ wpi_number: 1, name: 'A', standard_nautical_chart: null }])).toContain('Changed: 0');
+        expect(diffWithExport(current, [{ wpi_number: 1, name: 'B', standard_nautical_chart: null }])).toContain('Changed: 1');
     });
 });

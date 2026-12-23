@@ -5,9 +5,10 @@
  *   - duplicate wpi_number values, or invalid WPI numbers
  *   - missing fields, unexpected fields, or values whose type does not match the `Port` interface
  *   - non-finite or out-of-range coordinates
- *   - malformed LOCODEs or country codes
+ *   - malformed LOCODEs or country codes, or invalid time zones
  *   - fields that are null in every record (except KNOWN_EMPTY_FIELDS)
  *   - data/overrides.json entries that are undocumented or not reflected in the data
+ *   - data/locode_review.json not matching the LOCODEs in the data
  *   - src/ports.data.ts not matching data/ports.json, or metadata out of sync
  *
  * Warnings (reported, do not fail):
@@ -23,7 +24,7 @@ import { meta as bundledMeta } from '../src/ports.meta';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkCoverage, checkOverrides, fieldCoverage, type Override } from './lib/data_checks';
+import { checkCoverage, checkOverrides, checkReview, fieldCoverage, isUsableTimezone, type Override } from './lib/data_checks';
 import { readPortSchema, type FieldType } from './lib/port_schema';
 
 type Record_ = Record<string, unknown>;
@@ -80,6 +81,9 @@ function validateRecords(ports: Record_[], schema: Map<string, FieldType>): void
         const { latitude: lat, longitude: lon } = port as { latitude: number; longitude: number };
         if (typeof lat === 'number' && (lat < -90 || lat > 90)) error(`${label(port)}: latitude ${lat} out of range`);
         if (typeof lon === 'number' && (lon < -180 || lon > 180)) error(`${label(port)}: longitude ${lon} out of range`);
+
+        const timezone = port.timezone;
+        if (typeof timezone === 'string' && !isUsableTimezone(timezone)) error(`${label(port)}: invalid timezone '${timezone}'`);
 
         // Codes
         const cc = port.country_code;
@@ -153,6 +157,7 @@ function main(): void {
     checkCoverage(fieldCoverage(ports, schema.keys())).forEach(error);
     const overrides = JSON.parse(fs.readFileSync(path.join(root, 'data/overrides.json'), 'utf8')) as Override[];
     checkOverrides(ports, overrides, bundledMeta.overrides_applied).forEach(error);
+    checkReview(ports, JSON.parse(fs.readFileSync(path.join(root, 'data/locode_review.json'), 'utf8'))).forEach(error);
     validatePayload(rawPorts);
 
     for (const message of warnings) console.warn(`WARN: ${message}`);
