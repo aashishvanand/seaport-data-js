@@ -60,7 +60,7 @@ async function main(argv: string[]): Promise<void> {
     const current = JSON.parse(fs.readFileSync(path.join(root, 'data/ports.json'), 'utf8')) as PortRecord[];
 
     const [wpi, unlocode] = await Promise.allSettled([
-        csvPath ? Promise.resolve(fs.readFileSync(csvPath)) : download(WPI_CSV_URL).then(body => {
+        csvPath ? fs.promises.readFile(csvPath) : download(WPI_CSV_URL).then(body => {
             if (!body.subarray(0, 500).includes('World Port Index Number')) {
                 throw new Error(`${WPI_CSV_URL} did not return the WPI CSV`);
             }
